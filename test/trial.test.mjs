@@ -99,6 +99,28 @@ return { ok: x === 120 && width === 760 && label.textContent === "2" && kept ===
   assert.deepEqual(await tried(catcher, check), { check: { ok: true, saw: "120,760,2,1,false" }, worse: [] });
 });
 
+test("without a browser nothing is drawn, so a check that looks at the pixels says neither yes nor no", async () => {
+  // From a real answer: the glowing trail was there, and the check was told twice that nothing glowed.
+  const glows = `const img = g.getImageData(0, 0, 600, 300).data; let glow = 0;
+for (let i = 0; i < img.length; i += 4) if (img[i + 2] > 100 && img[i + 2] > img[i] + 25) glow++;`;
+  assert.deepEqual(await tried(WALKS, `${glows} return { ok: glow > 300, saw: glow + " glowing pixels" };`, STILL), { check: null, worse: [] });
+  assert.equal((await tried(WALKS, `${glows} return { ok: glow === 0, saw: "nothing glows" };`, STILL)).check, null, "a yes would be made up as well");
+  assert.equal((await tried(WALKS, `return { ok: root.querySelector("canvas").toDataURL().length > 9000, saw: "x" };`, STILL)).check, null);
+  assert.match((await tried(game("nope();"), `${glows} return { ok: glow > 300, saw: "x" };`, STILL)).worse.join(), /nope/, "what is seen without pixels still counts");
+});
+
+test("the stand-in's window and key events are those of a browser", async () => {
+  // Both from real answers that work in a browser and were sent back.
+  const own = WALKS.replace("(function f", "if (globalThis.__shipAbort) globalThis.__shipAbort.abort(); globalThis.__shipAbort = new AbortController(); (function f");
+  assert.deepEqual(await tried(own, WALK, STILL), { check: { ok: true, saw: "3 of 3 walked" }, worse: [] });
+  const keys = WALKS.replace("(function f", `let own = 0, typing = 0; addEventListener("keydown", (e) => { if (e.code.startsWith("Arrow") && e.composedPath().includes(root.host)) own++; if (e.target.closest("input") || e.target.isContentEditable || e.target.tagName === "INPUT") typing++; });
+let path = []; root.host.addEventListener("tap", (e) => { path = e.composedPath(); }); (function f`);
+  const check = `trial.press("ArrowRight"); await trial.run(1); root.host.dispatchEvent(new Event("tap", { bubbles: true }));
+return { ok: player.x > 100 && own === 0 && typing === 0 && path[0] === root.host && path.at(-1) === window, saw: [player.x, own, typing, path.length].join() };`;
+  assert.deepEqual(await tried(keys, check, STILL), { check: { ok: true, saw: "120,0,0,3" }, worse: [] });
+  assert.match((await tried(WALKS.replace("(function f", "globalThis.__ship.stop(); globalThis.__ship = 1; (function f"), "", STILL)).worse.join(), /TypeError/, "what is really not there still throws");
+});
+
 test("a piece that uses a library cannot be tried without a browser, and is not said to have failed", async () => {
   for (const name of ["three", "matter", "anime"]) {
     const html = `<canvas></canvas><script>const lib = await use("${name}"); const thing = lib.make(); thing.position.set(1, 2, 3); while (thing.x < lib.end) thing.x++;</script>`;

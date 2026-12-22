@@ -56,6 +56,7 @@ export function judgeEdit({ checks, was, is, before, after, relay, strays }) {
     ...(strays.length ? [{ ok: false, seen: `also changed ${strays.join(", ")}` }] : []),
     ...(!is ? [{ ok: false, seen: "the piece is gone or was never touched" }]
       : after?.error ? [{ ok: false, seen: `the game does not run: ${after.error}` }]
+      : before?.error ? [{ ok: null, seen: `the version before could not be played: ${before.error}` }]
       : relay?.error || relay?.errors.length ? [{ ok: false, seen: `the new version does not take over: ${relay.error ?? relay.errors[0]}` }]
         : checks.map((name) => { const { ok, seen } = CHECKS[name]({ was, is, before, after, relay }); return { ok, seen: `${name}: ${seen}` }; })),
   ];

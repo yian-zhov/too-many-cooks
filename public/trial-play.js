@@ -10,7 +10,7 @@ const MOST_SECONDS = 60, SAW = 400, EACH = 300, ERRORS = 5;
 
 const isName = (word) => { try { new Function(`typeof ${word}`); return true; } catch { return false; } };
 // Whatever a script gives a value to. Which of these are lists shows only when it runs.
-const namesIn = (code) => [...new Set([...code.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*=(?![=>])/g)].map(([, name]) => name))].filter(isName);
+export const namesIn = (code) => [...new Set([...code.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*=(?![=>])/g)].map(([, name]) => name))].filter(isName);
 
 const hook = (code, check) => `\n;trialHook({ check: ${check === null ? null : `async (trial) => {${check}\n}`}, lists: () => ({ ${
   namesIn(code).map((n) => `${n}: typeof ${n} === "undefined" ? null : ${n}`).join(", ")} }) });`;

@@ -245,7 +245,7 @@ node tools/eval-judge.mjs < edit.jsonl
 - `--cases id,id`, `--repeat n` and `--effort low|medium|high|max` narrow or widen a run. Results are one line of JSON each, so those of several runs can be joined with `cat`.
 - `--cap` (default 1 dollar) counts every running call at the most it could cost, so many calls side by side need a higher cap than they spend. Ask one model per command.
 - After `--seconds` (default 150) what is still running is cut off. The judge lists such runs as "not run" and leaves them out of the rates.
-- Changes are tried as on the site, but by the simulated browser of `tools/play.mjs`, in a process of its own without environment, key or files other than the project's. It has no DOM, so pieces without a canvas, pieces that load a library with `use` and checks that click are "none". Code that breaks out of it could still open network connections; see `tools/trial-apart.mjs`.
+- Changes are tried as on the site, but by the simulated browser of `tools/play.mjs`, in a process of its own without environment, key or files other than the project's. It has no DOM, so pieces without a canvas, pieces that load a library with `use` and checks that click are "none". It draws nothing either, so what a check says that reads pixels is not counted. Code that breaks out of it could still open network connections; see `tools/trial-apart.mjs`.
 - The judge says how many passed with the first answer and after they were sent back, and how often the trial said yes and the judge says no. That last number is the one to watch.
 - "Unknown" means that the simulated player did not find the game's variables. It is not counted as passed.
 

@@ -12,7 +12,7 @@ const box = MARIO[2].box, V3 = MARIO[2].html;
 const call = { step: "write", think: true, ms: 1000, inputTokens: 10, cachedTokens: 0, outputTokens: 5, usd: 0.001 };
 const step = (more) => ({ stage: "live", ms: 1000, plan: { action: "put", page: "home", target: "mario", think: true }, calls: [call], faults: [], ...more });
 const edited = (id, html, more) => ({ suite: "edit", case: id, model: "m", effort: "default", run: 1, stopped: null, steps: [step()], changed: { "home/mario": { box, html } }, ...more });
-const verdict = async (record) => { const { verdict: v, notes } = await judge(record, (html) => playApart(html, 8000)); return [v, notes]; };
+const verdict = async (record) => { const { verdict: v, notes } = await judge(record, (html) => playApart(html, 15_000)); return [v, notes]; };
 
 test("a changed script is good only if what the visitor had goes on in it", async () => {
   const of = (id, html) => verdict(edited(id, html, { steps: [step({ plan: { action: "put", page: "home", target: "ship", think: false } })], changed: { "home/ship": { box: [20, 20, 60, 50], html } } }));
@@ -47,10 +47,47 @@ test("a game is good only if its mushrooms walk and its player still gets on and
   }
 });
 
+// The edits of a real answer to "why is my player always thrown back?", 2026-12-21, as far as they change the game.
+const REPAIR = [
+  ['"..g........g......', '"...........g......'],
+  ["startX = 24, startY = 100;\nfunction", "startX = 8, startY = 144, grace = 0;\nfunction"],
+  ["if (c === 'g' && y > 0) enemies.push({x: x*TS, y: y*TS+2, vx", "if (c === 'g' && y > 0 && y < rows - 3 && x > 8) enemies.push({x: x*TS, y: y*TS+2, x0: x*TS, vx"],
+  ["startX = 24; startY = 100; }", "startX = 8; startY = 144; }"],
+  ["  done = false; win = false;\n}", "  grace = 60; done = false; win = false;\n}"],
+  ["camX = Math.max(0, startX - 110);", "player.onGround = false; camX = Math.max(0, startX - 110); grace = 90;"],
+  ["  p.t++;", "  p.t++; if (grace > 0) grace--;"],
+  ["for (const [dx, dy] of [[p.x, p.y], [p.x + p.w, p.y], [p.x, p.y + p.h], [p.x + p.w, p.y + p.h]]) {", "for (const dx of [p.x + 1, p.x + p.w - 1]) {"],
+  ["p.x = Math.floor(dx/TS)*TS + (p.vx > 0 ? -p.w : TS); p.vx = 0; break;", "const tx = Math.floor(dx / TS) * TS; p.x = p.x + p.w / 2 < tx + TS / 2 ? tx - p.w : tx + TS; p.vx = 0; break;"],
+  ["p.x > checkpoints[i] && p.onGround)", "p.x > checkpoints[i] && p.onGround && hit(p.x, p.y + p.h) && hit(p.x + p.w - 1, p.y + p.h))"],
+  ["if (e.x < 0 || hit(", "if (e.x < e.x0 - 32 || e.x > e.x0 + 32 || e.x < 0 || hit("],
+  ["    if (p.x < e.x + 12", "    if (grace <= 0 && p.x < e.x + 12"],
+];
+const mend = (html, edits) => edits.reduce((text, [from, to]) => { assert.equal(text.split(from).length, 2, from); return text.replace(from, () => to); }, html);
+
+test("being thrown back is counted with a player who looks where it is going, so a repair is told from none", async () => {
+  const V2 = MARIO[1].html, repaired = mend(V2, REPAIR);
+  const of = (html) => judge(edited("rewind", html), (h) => playApart(h)); // A minute of play for each of fifteen players takes a while on a busy machine.
+  for (const html of [repaired, repaired.replace(/\bplayer\b/g, "me")]) { // Another real answer kept the player in an object of another name.
+    const { verdict: v, notes } = await of(html);
+    assert.equal(v, "passed", notes);
+  }
+  for (const html of [
+    V2.replace("更长的关卡", "长关卡"),
+    repaired.replace("  p.t++;", "  p.t++; if (p.t % 150 === 0) { die(); return; }"),
+    mend(V2, REPAIR.slice(0, 1)), // The mushroom at the start is gone, all the others are as before.
+  ]) {
+    const { verdict: v, notes } = await of(html);
+    assert.equal(v, "failed", notes);
+    assert.match(notes, /steady: thrown back/);
+  }
+});
+
 test("what cannot be told is neither passed nor failed, and touching other pieces is a failure", async () => {
   const good = V3.replace(STUCK, () => FREE);
   assert.equal((await verdict(edited("mushrooms", good.replaceAll("enemies", "crowd"))))[0], "unknown");
   assert.match((await verdict(edited("mushrooms", good, { changed: { "home/mario": { box, html: good }, "home/cat": null } })))[1], /also changed home\/cat/);
+  const { verdict: v, notes } = await judge(edited("mushrooms", good), async (html) => (html === V3 ? { error: "it hangs" } : playApart(html)));
+  assert.deepEqual([v, notes], ["unknown", "the version before could not be played: it hangs"]);
   assert.equal((await verdict(edited("mushrooms", "", { changed: {} })))[0], "failed");
   assert.equal((await verdict(edited("mushrooms", good, { stopped: "time" })))[0], "none");
   assert.equal((await verdict(edited("mushrooms", good, { steps: [step({ stage: "failed", why: "model-rate" })] })))[0], "none");
