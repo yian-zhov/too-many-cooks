@@ -1,0 +1,8 @@
+data/
+node_modules/
+.env*
+!.env.example
+secrets/
+backups/
+.DS_Store
+.claude/

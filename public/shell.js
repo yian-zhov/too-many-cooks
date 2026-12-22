@@ -1,0 +1,442 @@
+import { createAgain } from "./again.js";
+import { createBroke } from "./broke.js";
+import { createDown } from "./down.js";
+import { createEntered } from "./entered.js";
+import { createFeed } from "./feed.js";
+import { createFx } from "./fx.js";
+import { createWords, translatePage } from "./i18n.js";
+import { HOME, NAME, nameOf, pageOf, pathOf } from "./place.js";
+import { createPlaces } from "./places.js";
+import { createKeys } from "./keys.js";
+import { createLibrary } from "./libs.js";
+import { createNotes } from "./notes.js";
+import { createOffers } from "./offers.js";
+import { createOnline } from "./online.js";
+import { createPanel } from "./panel.js";
+import { createReactions } from "./reactions.js";
+import { createSky } from "./reaction-sky.js";
+import { createSheets } from "./sticker-sheets.js";
+import { createStickers } from "./stickers.js";
+import { createReplay } from "./replay.js";
+import { createReport } from "./report.js";
+import { createShare } from "./share.js";
+import { createSteady } from "./steady.js";
+import { snapshot } from "./shared-hub.js";
+import { createLink } from "./shared-link.js";
+import { createSite } from "./site.js";
+import { createSpots } from "./spots.js";
+import { createTaken } from "./taken.js";
+import { fitView } from "./view.js";
+import { createTranslations } from "./translate.js";
+import { trialsFor } from "./trial.js";
+import { createVotes } from "./votes.js";
+import { createWorks } from "./works.js";
+
+const $ = (id) => document.getElementById(id);
+const words = createWords(JSON.parse($("words").textContent));
+const { t } = words;
+const menu = JSON.parse($("menu").textContent);
+
+const STAGE = document.querySelector("meta[name=stage]").content;
+const me = (localStorage.me ??= crypto.randomUUID());
+const post = (path, body) => fetch(`${path}?me=${me}`, { method: "POST", body: JSON.stringify(body) });
+async function getJson(path, signal) {
+  const res = await fetch(path, { signal });
+  if (!res.ok) throw new Error(`${path} answered ${res.status}`);
+  return res.json();
+}
+const HANG_MS = 3000, MY_JOBS = 300;
+
+let myJobs = new Set(JSON.parse(localStorage.jobs ?? "[]")); // My stickers' ids are among them.
+function remember(id) {
+  myJobs = new Set([...myJobs, id].slice(-MY_JOBS));
+  localStorage.jobs = JSON.stringify([...myJobs]);
+}
+const isMine = (row) => myJobs.has(row.job);
+const passOnError = createBroke({ isMine: (id) => myJobs.has(id), post: (news) => post("/broke", news) });
+
+fitView(document.documentElement);
+const fx = createFx($("fx"));
+const spots = createSpots($("spots"), { isMine, t });
+const fitNotes = createNotes($);
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const report = createReport({ $, words, point: spots.point, post: (body) => post("/report", body), things: () => (replay.view ? [...replay.view.pieces, ...replay.view.after] : site.shown.pieces)
+  .filter((p) => p.jobId && ok(p)).toSorted((a, b) => b.rev - a.rev).map(({ jobId, prompt, name, box }) => ({ kind: "job", id: jobId, text: prompt, name, box })) });
+const sky = createSky($("reactions"), { number: words.number, sheets: createSheets({ load: (id) => getJson(`/sticker/${id}`) }) });
+const reactions = createReactions({ $, onDraw: fitNotes, storage: localStorage, sky, page: () => site.page, post: async (body) => {
+  const res = await post("/react", body);
+  if (!res.ok) throw new Error(`/react answered ${res.status}`);
+  return res.json();
+}, onPick: () => stickers.drawPicked(), onThrow: () => stickers.hide(), onClose: () => stickers.hide() });
+
+let frame, ready = false, lastBeat = 0, running = null; // { job, run } of the turn that is on: the version on screen, and the job its script is from
+let stageNo = Math.floor(Math.random() * 1e9); // Random, so a reload or a second tab does not meet a stuck process.
+let sheetNo = 0;
+let scripts = []; // [job id, run] of what runs on the stage, the last started last, as it said when it drew the last sheet.
+let stagePage = null; // The page whose shared data the stage has.
+let from = null; // Where on the screen the page being visited opens from.
+const banned = new Set(); // Scripts that hung this browser, by their run: a version with another color would only bring them back.
+let drawn = new Set(); // The jobs this stage has drawn something of.
+
+// What the keeper takes down leaves everything this browser holds, at once.
+const down = createDown({ load: () => getJson("/history"), onChange(news) {
+  const { went } = news;
+  spots.clear();
+  report.drop(went);
+  for (const holder of [offers, feed, replay, taken, works, again]) holder.forget(news);
+  if (went.has(burnt?.id)) setBurnt(null);
+  mine = mine.filter((j) => !went.has(j.id));
+  drawMine();
+  // A script may have left something outside its own piece, so only a new stage is surely without it.
+  if ([...went].some((job) => drawn.has(job))) openStage();
+} });
+const ok = (p) => !banned.has(p.run) && !down.has(p.jobId);
+const steady = createSteady({ ok });
+let repaint = null; // A piece on screen is due for its newest version then.
+
+const NOTHING = { page: null, enter: null, past: false, pieces: [], after: [], changed: [], split: 50, duels: [], previews: [] };
+const tellStage = (message) => frame.contentWindow.postMessage(message, "*");
+
+const openLibrary = createLibrary(async (path) => {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`${path} answered ${res.status}`);
+  return res.text();
+});
+async function lend(name) {
+  const asker = frame, message = await openLibrary(name);
+  if (asker === frame) tellStage(message);
+}
+
+const link = createLink({
+  answer: (answers) => tellStage({ answers }),
+  post: async (ops) => (await (await post("/shared", { ops })).json()).answers,
+  call: async (request) => (await post("/call", request)).json(),
+});
+
+// A place for the crowd's code, on an origin that was never used before.
+function newFrame(path) {
+  const it = document.createElement("iframe");
+  it.sandbox = "allow-scripts";
+  it.title = t("title");
+  it.src = `${STAGE.replace("{n}", stageNo++)}${path}`;
+  return it;
+}
+function openStage() {
+  ready = false; running = null; lastBeat = performance.now();
+  scripts = [];
+  stagePage = null;
+  drawn = new Set();
+  entered.clear();
+  link.reset();
+  frame = newFrame("/stage");
+  $("stage").replaceChildren(frame);
+}
+
+const entered = createEntered({ page: globalThis, document, frame: () => frame, show: (on) => $("stage").classList.toggle("entered", on) });
+$("skip").onclick = () => $(replay.open ? "seek" : "prompt").focus();
+
+const tryMine = trialsFor({ newFrame, post, lend: openLibrary, draftAt: (id) => `/draft?me=${me}&id=${id}` });
+// What sends a request with the player's own key, once there is one.
+const order = () => (menu.demo ? {} : keys.order()), askKey = (how) => panel.open({ wait: true, ...how });
+const offers = createOffers({ flag: report.flag, translator: () => createTranslations({ words, order, askKey, post: (body) => post("/translate", body) }) });
+const replay = createReplay({ $, here: () => site.page, words, getJson, translation: offers.below, onView: paint, onSplit: () => { if (ready) tellStage({ split: replay.view.split }); } });
+
+function paint() {
+  const { view } = replay, { page, pieces, rooms, state } = site.shown;
+  $("ask").hidden = $("duels").hidden = replay.open;
+  reactions.rest(replay.open);
+  $("fx").classList.toggle("off", replay.open);
+  $("replay").textContent = t(replay.open ? "back" : "replay");
+  $("replay").classList.toggle("hot", replay.open);
+  $("hello").hidden = view ? view.pieces.length + view.after.length > 0 : pieces.length > 0 || state.previews.length > 0;
+  $("hello").textContent = t(page === HOME ? "hello" : "page-empty");
+  if (!ready || (!page && !view)) return;
+  const now = view ? null : steady(page, pieces);
+  clearTimeout(repaint);
+  if (now && now.wait !== null) repaint = setTimeout(paint, now.wait);
+  const sheet = view
+    ? { ...NOTHING, ...view, past: true, pieces: view.pieces.filter(ok), after: view.after.filter(ok) }
+    : { ...NOTHING, page, pieces: now.pieces, duels: state.duels, previews: state.previews };
+  const numbered = { ...sheet, no: ++sheetNo };
+  drawn = new Set([...drawn, ...[...sheet.pieces, ...sheet.after].map((p) => p.jobId), ...sheet.previews.map((p) => p.id)]);
+  // The first sheet of a page brings its shared data along: the scripts of two pages must not see each other's.
+  const first = !view && stagePage !== page;
+  tellStage(first ? { ...numbered, enter: from, shared: snapshot(rooms) } : numbered);
+  if (first) { stagePage = page; from = null; }
+}
+
+// For a stage that hung with no turn on: a timer or an event did it, most likely in the script that started last.
+// The list comes from the stage, where the crowd's code runs, so it may be anything.
+function newestScript() {
+  const last = Array.isArray(scripts) ? scripts.at(-1) : null;
+  return Array.isArray(last) && typeof last[1] === "string" ? last[1] : undefined;
+}
+
+addEventListener("message", ({ source, data }) => {
+  if (source !== frame.contentWindow || !data) return;
+  lastBeat = performance.now();
+  if (data.ready) { ready = true; paint(); }
+  if (data.drawn) scripts = data.scripts;
+  if (data.running) { running = { job: data.running, run: data.script }; tellStage({ go: running.job }); }
+  if (data.ran === running?.job) running = null;
+  // Nothing on a replayed page may write to the live data, whatever its code sends.
+  if (data.shared && !replay.view) link.take(data.shared);
+  if (data.lib) lend(data.lib);
+  if (data.broke && !replay.open) passOnError(data.broke);
+  // The stage checks that there was a click. It is the crowd's ground, so this checks again with the browser.
+  if (data.visit && !replay.open && NAME.test(data.visit) && navigator.userActivation.isActive) visit(data.visit, { at: placeOf(data.at) });
+});
+
+// The crowd's code can hang its own process, not this one. Drop the stage, skip the culprit, go on.
+setInterval(() => {
+  if (document.hidden) { lastBeat = performance.now(); return; }
+  if (performance.now() - lastBeat < HANG_MS) return;
+  // A stage that never got ready ran nobody's code, so nobody is to blame.
+  const culprit = ready && (running ? running.run : newestScript());
+  if (culprit) { banned.add(culprit); post("/crash", { run: culprit }); }
+  openStage();
+}, 500);
+document.addEventListener("visibilitychange", () => { lastBeat = performance.now(); });
+
+// The key is read from storage only here and in keys.js, and goes only to /prompt, /sticker, /translate and /key. The stage never hears of it.
+const keys = createKeys({ providers: menu.providers, storage: localStorage });
+const panel = createPanel({ $, words, providers: menu.providers, keys, onReady: () => $("ask").requestSubmit(), async check(provider, apiKey) {
+  try {
+    const res = await post("/key", { provider, apiKey });
+    return res.ok ? await res.json() : { valid: false, kind: res.status === 429 ? "rate" : "other" };
+  } catch {
+    return { valid: false, kind: "other" };
+  }
+} });
+$("model").hidden = menu.demo; // The demo cook needs neither a model nor a key.
+const stickers = createStickers({ $, words, calm, load: getJson, post: (body) => post("/sticker", body), reactions: () => reactions,
+  order, askKey, mine: { has: (id) => myJobs.has(id), add: remember }, report: (thing) => report.open([thing]),
+  onGone(ids) { ids.forEach((id) => { reactions.drop(id); sky.drop(id); }); report.drop(ids); } });
+
+// My last prompt that came to nothing. It stays until it is clicked or another prompt goes out.
+const KEY_TROUBLE = { "why-model-key": "key-bad", "why-model-balance": "key-empty" };
+const told = new Set();
+let burnt = null; // { prompt, word, usd, id }; no id if the prompt never became a job
+
+function drawBurnt() {
+  $("burnt").hidden = !burnt;
+  if (!burnt) return;
+  const parts = [["b", t(burnt.word)], ["span", burnt.prompt], ["i", t(KEY_TROUBLE[burnt.word] ? "key-change" : "reuse")],
+    ...(typeof burnt.usd === "number" ? [["small", t("cost", { usd: words.dollars(burnt.usd) })]] : [])].map(([tag, text]) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+  });
+  parts[1].dir = "auto";
+  $("burnt").replaceChildren(...parts);
+}
+function setBurnt(next) { burnt = next; drawBurnt(); fitNotes(); }
+
+// Puts a prompt back to be sent again, unless the next one is already being typed.
+function giveBack(prompt) {
+  if ($("prompt").value) return false;
+  $("prompt").value = prompt;
+  return true;
+}
+
+$("burnt").onclick = () => {
+  const { prompt, word } = burnt;
+  setBurnt(null);
+  if (KEY_TROUBLE[word]) panel.open({ wait: giveBack(prompt), word: KEY_TROUBLE[word] });
+  else { giveBack(prompt); $("prompt").focus(); }
+};
+
+function row(j) {
+  const li = document.createElement("li");
+  const [stage, text, code] = ["b", "span", "code"].map((tag) => document.createElement(tag));
+  const redone = j.redo && ["queued", "aiming", "thinking", "writing"].includes(j.stage);
+  stage.textContent = redone ? t("again") : j.stage !== "queued" ? t(`stage-${j.stage}`) : t("ahead", { n: j.ahead });
+  if (j.stage === "thinking") stage.textContent += ` ${words.seconds(j.secs)}`;
+  text.dir = "auto";
+  text.textContent = j.prompt;
+  code.textContent = j.stage === "writing" ? j.tail.replace(/\s+/g, " ") : "";
+  li.append(stage, text, code);
+  if (j.page !== site.page) {
+    const hop = document.createElement("button");
+    hop.type = "button"; hop.className = "hop"; hop.dir = "auto";
+    hop.textContent = nameOf(j.page, t);
+    hop.onclick = () => visit(j.page);
+    li.append(hop);
+  }
+  return li;
+}
+
+const votes = createVotes({ $, t, cast: (page, side) => post("/vote", { page, side }) });
+
+// Puts one of my own versions back, or on `page`. Resolves to "ok" or the word for why not.
+async function restore(rev, page) {
+  try {
+    const res = await post("/restore", { rev, page });
+    if (res.ok) return "ok";
+    const { error } = await res.json();
+    return error === "fast" ? "too-fast" : error;
+  } catch (e) {
+    console.warn(e.message);
+    return "retry";
+  }
+}
+// "That did not help": the same request about the same piece, this time with thought.
+async function askAgain(id) {
+  const order = menu.demo ? {} : keys.order();
+  if (!order) { panel.open({ wait: false }); return "key-missing"; }
+  try {
+    const res = await post("/prompt", { again: id, ...order });
+    const answer = await res.json();
+    if (res.ok) { remember(answer.id); return "ok"; }
+    return { fast: "too-fast", gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? "retry";
+  } catch (e) {
+    console.warn(e.message);
+    return "retry";
+  }
+}
+const again = createAgain({ $, words, ask: askAgain, onDraw: fitNotes });
+const works = createWorks({ $, words, here: () => site.page, load: () => getJson(`/mine?me=${me}`), restore });
+const taken = createTaken({ $, words, isMine, here: () => site.page, restore, onDraw: fitNotes });
+
+const feed = createFeed({ $, words, isMine, getJson, translation: offers.below, flag: report.flag, point: spots.point, here: () => site.page, visit, compare({ rev, page }) {
+  spots.clear();
+  if (!matchMedia("(min-width: 900px)").matches) $("feed").open = false;
+  visit(page);
+  from = null; // The comparison opens at once, so there is nothing to fly into.
+  replay.enter(rev, true);
+  paint();
+} });
+
+const online = createOnline({ $, words, calm });
+
+function drawRoom() {
+  const { page, state } = site.shown;
+  document.title = page === HOME ? t("title") : `${page} · ${t("title")}`;
+  online.update(state);
+  const said = [state.queued && t("queued", { n: state.queued }), menu.demo && t("demo")].filter(Boolean);
+  $("room").hidden = !said.length;
+  $("room").textContent = said.join(" · ");
+}
+
+let mine = []; // My prompts, as the server last told them. What came to nothing and what can be asked again have notes of their own.
+function drawMine() {
+  $("mine").replaceChildren(...mine.filter((j) => j.stage !== "failed" && !(j.stage === "live" && j.again)).map(row));
+  for (const j of mine) {
+    if (j.stage !== "failed" || told.has(j.id)) continue;
+    told.add(j.id);
+    setBurnt({ prompt: j.prompt, word: `why-${j.why}`, usd: j.usd, id: j.id });
+  }
+  again.update(mine);
+  fitNotes();
+}
+
+// The browser's language changed while the page is open: new words in place, and whatever is being typed stays.
+addEventListener("languagechange", async () => {
+  const next = await getJson("/words");
+  words.use(next);
+  translatePage(document, next, t);
+  frame.title = t("title");
+  votes.retell();
+  taken.retell();
+  again.retell();
+  works.retell();
+  feed.retell();
+  panel.retell();
+  stickers.retell();
+  report.retell();
+  drawBurnt();
+  replay.retell();
+  places.retell();
+  if (site.shown.page) drawRoom();
+  online.retell();
+  drawMine();
+  paint();
+});
+
+const placeOf = (at) => (Array.isArray(at) && at.length === 2 && at.every((n) => n >= 0 && n <= 100) ? at : [50, 50]);
+
+createShare({ $, t, at: () => replay.at });
+
+// Out of the replay. A link to one change has done its work then, and the address is that of the page again.
+function backToNow() {
+  replay.leave();
+  if (!pageOf(location.pathname)) history.replaceState(null, "", pathOf(site.page));
+}
+
+// Takes this visitor to another page, and nobody else.
+function visit(page, { at = [50, 50], push = true } = {}) {
+  if (page === site.page) return;
+  if (replay.open) backToNow();
+  if (push) history.pushState(null, "", pathOf(page));
+  from = at;
+  spots.clear();
+  reactions.leave();
+  site.visit(page);
+}
+addEventListener("popstate", () => visit(pageOf(location.pathname), { push: false }));
+
+const places = createPlaces({ $, words, visit });
+const site = createSite({
+  open: (page) => new EventSource(`/events?me=${me}&page=${page}`),
+  onState(s, first) {
+    const { page } = s, here = (one) => one.page === page;
+    if (s.news) down.read(s.news); // First, so that nothing below shows what has just been taken down.
+    stickers.gone(s.gone);
+    if (first && from) places.warp(page, from);
+    drawRoom();
+    places.draw({ page, here: s.here, pages: s.pages, busy: new Set(s.jobs.map((j) => j.page)) });
+    fx.update(s.jobs.filter(here), Math.max(0, s.queued - s.jobs.filter((j) => j.stage === "queued").length));
+    feed.update(s.jobs, s.news);
+    if (s.news && !first && !replay.open && !document.hidden) spots.announce(s.news.filter(here));
+    votes.update(s.duels);
+    if (s.news) taken.update([], s.news);
+    if (!replay.open) paint();
+  },
+  onMine({ jobs, taken: lost }) {
+    mine = jobs;
+    tryMine(jobs);
+    drawMine();
+    if (lost) taken.update(lost, []);
+  },
+  // News for a page the stage does not show yet comes with that page.
+  onReactions: reactions.show,
+  onStickers: stickers.onNews,
+  onShared(news) { if (ready && stagePage === site.shown.page) tellStage({ shared: news }); },
+});
+
+$("ask").onsubmit = async (e) => {
+  e.preventDefault();
+  const prompt = $("prompt").value.trim();
+  if (!prompt) return $("prompt").focus();
+  const order = menu.demo ? {} : keys.order();
+  if (!order) return panel.open({ wait: true });
+  $("prompt").value = "";
+  setBurnt(null);
+  again.clear();
+  let error = "retry";
+  try {
+    const res = await post("/prompt", { prompt, page: site.page, ...order });
+    const answer = await res.json();
+    if (res.ok) return remember(answer.id);
+    error = answer.error;
+  } catch (e) {
+    console.warn(e.message);
+  }
+  const back = giveBack(prompt);
+  if (error === "key") return panel.open({ wait: back, word: "key-bad" });
+  setBurnt({ prompt, word: error === "full" ? "full" : "retry" });
+};
+
+$("replay").onclick = () => {
+  if (replay.open) return backToNow();
+  spots.clear();
+  replay.enter();
+  paint();
+};
+
+openStage();
+const shared = JSON.parse($("share-of").textContent); // What the link that was followed shows: { page, rev } or { page, play }, or null.
+site.visit(shared ? shared.page : pageOf(location.pathname));
+if (shared?.play) replay.tellAll();
+else if (shared) replay.enter(shared.rev, true);
+if (shared) paint();

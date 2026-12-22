@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>html,body{margin:0;height:100%;overflow:hidden}.piece{position:absolute}.inside{position:absolute;inset:0;overflow:hidden;contain:strict}</style>
+<script>
+// If the script below does not compile or does not get to its end, nobody else would tell the shell.
+window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
+</script>
+<script type="module">
+/* __PARTS__ */
+(() => {
+  // The real ones, before the clock takes their place. The libraries use what is on the window, so it has to be there.
+  const shell = window.parent, say = (m) => shell.postMessage(m, "*"), realNow = performance.now.bind(performance);
+  const errors = [], broke = (e) => errors.push(e);
+  const clock = createClock({ onError: broke });
+  Object.assign(window, clock.names);
+  performance.now = clock.now;
+  Math.random = clock.random;
+  addEventListener("error", (e) => { broke(e.error ?? e.message); e.preventDefault(); });
+  addEventListener("unhandledrejection", (e) => { broke(e.reason); e.preventDefault(); });
+  // Without this a WebGL canvas may be empty again when it is looked at.
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, options) { return getContext.call(this, kind, /webgl/.test(kind) ? { ...options, preserveDrawingBuffer: true } : options); };
+
+  const { port1, port2 } = new MessageChannel(), waiting = [];
+  port1.onmessage = () => waiting.shift()();
+  const turn = () => new Promise((r) => { waiting.push(r); port2.postMessage(0); });
+
+  const libs = createLibs({ say });
+  let loading = 0;
+
+  function open({ html, box: [x, y, w, h], ms }) {
+    const outer = Object.assign(document.createElement("div"), { className: "piece" }), el = Object.assign(document.createElement("div"), { className: "inside" });
+    outer.style.cssText = `left:${x}%;top:${y}%;width:${w}%;height:${h}%`;
+    const root = el.attachShadow({ mode: "open" }), doc = new DOMParser().parseFromString(html, "text/html");
+    const codes = [...doc.querySelectorAll("script")].map((s) => { s.remove(); return s.textContent; });
+    root.append(...doc.head.childNodes, ...doc.body.childNodes);
+    outer.append(el);
+    document.body.append(outer);
+    const scope = createScope(window), stops = [], newCanvas = () => document.createElement("canvas");
+    async function use(name) {
+      loading++;
+      try { return FIT[name](await libs.open(name), { stops, root, newCanvas }); } finally { loading--; }
+    }
+    const names = given(scope, { root, shared: createTrialShared(), use, go() {} });
+
+    const end = realNow() + ms;
+    let rested = realNow();
+    async function breathe() {
+      await null;
+      if (realNow() - rested < 100) return;
+      if (realNow() > end) throw SLOW;
+      say({ beat: true });
+      await turn();
+      rested = realNow();
+    }
+    const key = (type) => (name) => {
+      const code = name === " " ? "Space" : /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : name;
+      const e = new KeyboardEvent(type, { code, key: code === "Space" ? " " : /^Key/.test(code) ? code.slice(3).toLowerCase() : code, bubbles: true, composed: true, cancelable: true });
+      (root.activeElement ?? document.body).dispatchEvent(e);
+    };
+    // A selector or an element, or a place in pixels from the corner of the piece.
+    function click(target, down) {
+      const corner = el.getBoundingClientRect();
+      const it = typeof target === "number" ? root.elementFromPoint(corner.left + target, corner.top + down) ?? el : typeof target === "string" ? root.querySelector(target) : target;
+      if (!it) throw new Error(`there is no ${target} to click`);
+      const at = it.getBoundingClientRect();
+      const where = typeof target === "number" ? { clientX: corner.left + target, clientY: corner.top + down } : { clientX: at.left + at.width / 2, clientY: at.top + at.height / 2 };
+      const options = { ...where, bubbles: true, composed: true, cancelable: true };
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) it.dispatchEvent(new (type.startsWith("p") ? PointerEvent : MouseEvent)(type, options));
+    }
+    const small = Object.assign(document.createElement("canvas"), { width: 48, height: 48 }).getContext("2d", { willReadFrequently: true });
+    function picture() {
+      const canvases = [...root.querySelectorAll("canvas")].filter((c) => c.width && c.height).map((c) => {
+        small.clearRect(0, 0, 48, 48);
+        small.drawImage(c, 0, 0, 48, 48);
+        return new Uint32Array(small.getImageData(0, 0, 48, 48).data.buffer);
+      });
+      return { print: `${root.innerHTML}${canvases.map((p) => p.join()).join("|")}`, blank: canvases.length ? canvases.every((p) => p.every((v) => v === p[0])) : null };
+    }
+    return {
+      code: codes.join("\n"),
+      env: {
+        AsyncFunction, step: clock.step, breathe, errors, press: key("keydown"), release: key("keyup"), click, picture,
+        async idle() { while (loading) { if (realNow() > end) throw SLOW; say({ beat: true }); await turn(); } },
+        async run(more, trialHook) {
+          const all = codes.length ? codes : [""];
+          for (const [i, code] of all.entries()) await runIn({ ...names, trialHook }, i === all.length - 1 ? code + more : code);
+        },
+      },
+    };
+  }
+
+  addEventListener("message", async ({ source, data }) => {
+    if (source !== shell) return;
+    if (data.lib) return libs.take(data);
+    const { env, code } = open(data);
+    try {
+      say({ part: data.kind === "check" ? await runCheck(env, code, data.check) : await look(env, code) });
+    } catch (e) {
+      if (e !== SLOW) throw e;
+      say({ part: null });
+    }
+  });
+  window.onerror = null; // From here on, errors are the piece's.
+  say({ ready: true });
+})();
+</script>

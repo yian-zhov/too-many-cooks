@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="stage" content="__STAGE__">
+<title>Reports</title>
+<link rel="stylesheet" href="/admin/admin.css">
+<script type="module" src="/admin/admin.js"></script>
+</head>
+<body>
+<header>
+  <h1>Reports</h1>
+  <button id="refresh" type="button" hidden>Refresh</button>
+  <button id="logout" type="button" hidden>Log out</button>
+</header>
+<main>
+  <p id="say" role="status"></p>
+  <!-- The key field has no name, so no form can ever put it into an address. -->
+  <form id="login" method="post" hidden>
+    <label for="key">Your key</label>
+    <input id="key" type="password" autocomplete="current-password" spellcheck="false" required aria-describedby="key-note wrong">
+    <p id="key-note">The ADMIN_KEY the server was started with.</p>
+    <p id="wrong" role="alert"></p>
+    <button class="hot" type="submit">Log in</button>
+  </form>
+  <div id="desk" hidden>
+    <section id="side" aria-label="What was reported">
+      <label for="which">Show</label>
+      <select id="which">
+        <option value="open">Waiting</option>
+        <option value="ignored">Ignored</option>
+        <option value="down">Taken down</option>
+        <option value="all">Everything</option>
+      </select>
+      <ul id="list" role="list"></ul>
+      <p id="none" hidden>There is nothing here.</p>
+    </section>
+    <section id="item" aria-labelledby="title" hidden>
+      <button id="back" type="button">Back to the list</button>
+      <h2 id="title" class="theirs" dir="auto" tabindex="-1"></h2>
+      <p id="facts"></p>
+      <div id="actions" class="buttons"></div>
+      <div id="holders"></div>
+      <h3>Preview</h3>
+      <p id="no-preview" hidden>It never got onto a page, so there is nothing to show.</p>
+      <p id="warning">You may see something disturbing. It runs apart from this page, without shared data.</p>
+      <div class="buttons">
+        <button id="show" type="button">Show the preview</button>
+        <button id="use" type="button" aria-pressed="false" aria-describedby="use-note" hidden>Let me use it</button>
+      </div>
+      <p id="use-note" hidden>For clicks and keys. If it holds on to the keyboard, press F6 to get out, then close the preview.</p>
+      <div id="screen"></div>
+      <div id="more"></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

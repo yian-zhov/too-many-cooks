@@ -1,0 +1,306 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@property --split{syntax:"<percentage>";inherits:true;initial-value:100%}
+html{--lean:5%}
+html,body{margin:0;height:100%;overflow:hidden;background:#fff}
+.page{position:absolute;inset:0;transition:--split .5s cubic-bezier(.2,.9,.3,1)}
+.piece{position:absolute}
+#effects{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
+.inside{position:absolute;inset:0;overflow:hidden;contain:strict;transition:--split .5s cubic-bezier(.2,.9,.3,1)}
+.wreck{position:absolute;pointer-events:none}
+.shard{position:absolute;inset:0}
+.ghost{opacity:.55;outline:2px dashed #888}
+.left{clip-path:polygon(0 0,calc(var(--split) + var(--lean)) 0,calc(var(--split) - var(--lean)) 100%,0 100%)}
+.right{clip-path:polygon(calc(var(--split) + var(--lean)) 0,100% 0,100% 100%,calc(var(--split) - var(--lean)) 100%)}
+.glint{position:absolute;overflow:hidden;pointer-events:none}
+.hand{--lean:0%}
+.hand .inside{transition:none}
+@media (prefers-reduced-motion:no-preference){
+.new{animation:land .6s cubic-bezier(.16,1,.3,1)}
+/* A new version hits the old one, which breaks and is pushed away. */
+.slam{animation:slam .5s cubic-bezier(.2,1.4,.4,1)}
+.shard{animation:fly .75s cubic-bezier(.2,.6,.5,1) both}
+/* What was changed while its script went on. */
+.glint::before{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 25%,rgb(255 196 60/.45) 42%,rgb(255 255 255/.8) 50%,rgb(90 180 255/.45) 58%,transparent 75%);animation:glint .6s ease-in-out both}
+}
+@keyframes glint{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@keyframes land{from{transform:scale(1.12);filter:brightness(2.2) blur(8px)}}
+@keyframes slam{from{transform:scale(1.7);opacity:0}45%{transform:scale(.94);opacity:1}}
+@keyframes fly{12%{transform:translate(calc(var(--dx)*-.05),calc(var(--dy)*-.05)) scale(.97);opacity:1}to{transform:translate(var(--dx),var(--dy)) rotate(var(--spin)) scale(.55);opacity:0}}
+/* To another page: the old one is sucked away, the new one opens from where the visitor clicked. */
+::view-transition{background:#0b0b0f}
+::view-transition-group(root){animation-duration:.75s}
+::view-transition-image-pair(root){isolation:auto}
+::view-transition-old(root),::view-transition-new(root){mix-blend-mode:normal;transform-origin:var(--x) var(--y)}
+::view-transition-old(root){animation:leave .75s cubic-bezier(.5,0,.9,.4) both}
+::view-transition-new(root){animation:arrive .75s cubic-bezier(.6,0,.1,1) both}
+@keyframes leave{to{transform:scale(.55) rotate(-7deg);filter:blur(10px) hue-rotate(160deg) saturate(3)}}
+@keyframes arrive{from{clip-path:circle(0 at var(--x) var(--y));transform:scale(1.35) rotate(5deg)}to{clip-path:circle(150% at var(--x) var(--y))}}
+</style>
+<script type="module">
+/* __PARTS__ */
+(() => {
+  const shell = window.parent;
+  const say = (m) => shell.postMessage(m, "*");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const mounted = new Map();
+  const smash = createSmash({ later: setTimeout.bind(window) });
+  const glint = createGlint({ later: setTimeout.bind(window) });
+  const beat = setInterval.bind(window);
+  beat(() => say({ beat: true }), 400);
+
+  const hub = createHub({ say });
+  // Errors go to the shell, for the next change of that piece. `throw null` is allowed, too.
+  // A version may go on with the script of an older one, so both are told: the version on screen, and the one its script is from.
+  const tell = ({ jobId, run }, e) => say({ broke: [jobId, e instanceof Error ? `${e.name}: ${e.message}` : String(e), run] });
+  const broke = (m, e) => { console.warn(m.name, e); tell(m, e); };
+  const onStage = () => [...mounted.values(), ...(effects ? [effects] : [])];
+  function uncaught(e) {
+    const script = jobIn(e);
+    if (script) tell(onStage().find((m) => m.script === script) ?? { jobId: script, run: script }, e); // Its piece may have left.
+  }
+  addEventListener("error", ({ error }) => uncaught(error));
+  addEventListener("unhandledrejection", ({ reason }) => uncaught(reason));
+  const turns = createTurns({ say, broke });
+  const { go } = createLinks({ win: window, say, pageOf });
+
+  const libs = createLibs({ say });
+  const owners = new WeakMap(); // a canvas a script made, or the root of a piece -> the piece
+  function ownerOf(canvas) {
+    for (let el = canvas; el; el = el.getRootNode().host) {
+      const owner = owners.get(el) ?? owners.get(el.getRootNode()) ?? owners.get(el.closest("#effects"));
+      if (owner) return owner;
+    }
+  }
+  const slots = createSlots({ max: matchMedia("(pointer: coarse)").matches ? 6 : 12, each: 3, freeze, revive });
+  countContexts({ Canvas: HTMLCanvasElement, Offscreen: OffscreenCanvas, slots, ownerOf, keep: (m, canvas, gl) => m.contexts.push({ canvas, gl }) });
+
+  // Everything a piece shows sits in .page > .piece > .inside. The effects may do as they like with the first two.
+  const newPage = () => Object.assign(document.createElement("div"), { className: "page" });
+  let world = newPage(), effects = null, count = 0, starts = 0;
+  document.body.append(world);
+
+  function read(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const code = [...doc.querySelectorAll("script")].map((s) => { s.remove(); return s.textContent; });
+    return { code, nodes: [...doc.head.childNodes, ...doc.body.childNodes] };
+  }
+  function frameFor({ name, box: [x, y, w, h] }) {
+    const outer = document.createElement("div");
+    outer.className = "piece";
+    outer.dataset.name = name;
+    outer.style.cssText = `left:${x}%;top:${y}%;width:${w}%;height:${h}%;z-index:${name === "background" ? 0 : 1}`;
+    return outer;
+  }
+  // Its other styles stay: the effects may have set them.
+  function moveTo({ style }, box) {
+    for (const [i, side] of ["left", "top", "width", "height"].entries()) style[side] = `${box[i]}%`;
+  }
+
+  function mount(key, id, p, options, place = null) {
+    const outer = frameFor(p), el = document.createElement("div");
+    el.className = options.ghost ? "inside ghost" : options.still ? "inside" : options.slam ? "inside slam" : "inside new";
+    const root = el.attachShadow({ mode: "open" }), { code, nodes } = read(p.html);
+    const source = sourceOf(root, p.html, nodes); // Before a script can change anything.
+    root.append(...nodes);
+    outer.append(el);
+    if (place) place.outer.replaceWith(outer); else world.append(outer);
+    const m = { key, id, p, outer, el, root, source, box: p.box, name: p.name, jobId: p.jobId, run: p.run, order: place?.order ?? ++count,
+      again: () => mount(key, m.id, m.p, { ...options, still: true }, m) };
+    mounted.set(key, m);
+    start(m, options.ghost ? [] : code, { past: options.past, home: root });
+    return m;
+  }
+
+  // A new version that has the same script and the same elements: the piece goes on, and only what differs is changed.
+  function goOn(m, id, p, next) {
+    const { source, touched } = patch(m.source, next), moved = String(p.box) !== String(m.box);
+    if (moved) moveTo(m.outer, p.box);
+    Object.assign(m, { id, p, source, box: p.box, jobId: p.jobId, run: p.run });
+    if ((moved || touched.length) && !calm.matches && !document.hidden) glint(m, moved ? [] : touched);
+  }
+
+  // The effects live in the open, not in a shadow root, so their style reaches the whole page.
+  function putOn(id, p, past) {
+    const el = Object.assign(document.createElement("div"), { id: "effects" }), { code, nodes } = read(p.html);
+    el.append(...nodes);
+    document.body.append(el);
+    const m = effects = { id, el, root: el, name: p.name, p, jobId: p.jobId, run: p.run, again: () => { takeOff(); return putOn(id, p, past); } };
+    start(m, code, { past, home: document.body, page: world, pieces: () => [...mounted.values()].map((one) => one.outer) });
+    return m;
+  }
+  // Whatever the effects did to .page and .piece goes with those elements: new ones take over what is inside.
+  function takeOff() {
+    effects.stop();
+    slots.leave(effects);
+    effects.el.remove();
+    effects = null;
+    const old = world;
+    world = newPage();
+    document.body.append(world);
+    for (const m of [...mounted.values()].sort((a, b) => a.order - b.order)) {
+      m.outer = frameFor(m.p);
+      world.append(m.outer);
+      // moveBefore keeps animations, scrolling and focus; append starts the animations again.
+      if (m.outer.moveBefore) m.outer.moveBefore(m.el, null); else m.outer.append(m.el);
+    }
+    old.remove();
+    for (const el of [document.documentElement, document.body]) for (const name of ["style", "class"]) el.removeAttribute(name);
+  }
+  // They cannot be shown by halves. A comparison shows the side that has more of the screen.
+  function effectsOf({ pieces, after, changed, split }) {
+    const own = (list) => list.find((p) => p.name === "effects");
+    return own(changed.includes("effects") && split < 50 ? after : pieces);
+  }
+
+  function start(m, code, { past, home, page, pieces }) {
+    const stops = [], { root } = m;
+    Object.assign(m, { on: true, settled: false, contexts: [], script: m.run, started: code.length ? ++starts : 0 }); // `script` is its name in every stack from now on.
+    owners.set(root, m);
+    const resume = (task) => { if (m.on) turns.take(m, task); };
+    const hand = hub.open(`${m.p.page}/${m.name}`, past);
+    const scope = createScope(window, { resume: (task, delay) => (mayRunFree(m, delay) ? task() : resume(task)), made: (canvas) => owners.set(canvas, m) });
+    m.stop = () => {
+      m.on = false;
+      turns.drop(m); scope.stop(); hand.stop();
+      for (const stop of stops.splice(0)) stop();
+      for (const { gl } of m.contexts.splice(0)) gl?.getExtension("WEBGL_lose_context")?.loseContext(); // Gives it back now, not when memory is next cleaned.
+    };
+    if (!code.length) return;
+    const newCanvas = () => Object.assign(scope.names.document.createElement("canvas"), { style: "display:block" });
+    const use = libraryFor(m, resume, { stops, root: home, newCanvas });
+    resume(() => run(m, code, given(scope, { root, shared: sharedByTurns(hand.shared, resume), use, go, page, pieces })));
+  }
+  async function run(m, code, names) {
+    for (const c of code) {
+      try { await runIn(names, c, m.script); } catch (e) { broke(m, e); }
+    }
+    m.settled = true;
+  }
+  // The `use` of one piece. It answers in a turn of that piece, so what follows an await is never blamed on another.
+  function libraryFor(m, resume, parts) {
+    const fitted = new Map();
+    async function fit(name) {
+      const library = await libs.open(name);
+      if (name === "three" && m.on) await slots.reserve(m);
+      return FIT[name](library, parts);
+    }
+    return (name) => new Promise((resolve, reject) => {
+      if (!fitted.has(name)) fitted.set(name, fit(name));
+      fitted.get(name).then((library) => resume(() => resolve(library)), (e) => { fitted.delete(name); resume(() => reject(e)); });
+    });
+  }
+
+  // Out of WebGL slots: the piece stops, and its last picture stays.
+  function freeze(m) {
+    for (const { canvas } of m.contexts) {
+      const picture = pictureOf(canvas);
+      if (canvas.isConnected) canvas.replaceWith(picture);
+    }
+    m.stop();
+    m.el.addEventListener("pointerdown", () => slots.wake(m), { once: true });
+  }
+  function revive(m) {
+    m.stop();
+    return m.again();
+  }
+
+  function unmount(m) {
+    mounted.delete(m.key);
+    slots.leave(m);
+    m.stop();
+    m.outer.remove();
+  }
+
+  // For before and after: one straight line across the screen, whatever the box of each piece.
+  let halves = [];
+  function slide(at) {
+    for (const { el, box: [x, , w] } of halves) el.style.setProperty("--split", `${((at - x) / w) * 100}%`);
+  }
+
+  let sheet = null; // The last one shown.
+  function show(data) {
+    const goesOn = sheet && !sheet.past && !data.past && sheet.page === data.page; // Not a jump in time or to another page.
+    sheet = { ...data, enter: null, shared: null };
+    const want = new Map();
+    for (const p of data.pieces) want.set(p.name, [p, false]);
+    for (const p of data.after) want.set(`after:${p.name}`, [p, false]);
+    for (const p of data.previews) want.set(`ghost:${p.id}`, [{ ...p, rev: p.html.length }, true]);
+    for (const key of ["effects", "after:effects"]) want.delete(key);
+    for (const { id, name } of data.previews) if (name === "effects") want.delete(`ghost:${id}`);
+    const dress = effectsOf(data);
+    // A replayed piece is another instance than the live one, because it must not touch the shared data.
+    const instance = (p) => `${data.past ? "past" : "now"}:${p.rev}`;
+    if (goesOn) for (const m of mounted.values()) {
+      const [p] = want.get(m.key) ?? [];
+      if (!p || m.key !== m.name || instance(p) === m.id) continue; // Not the drafts.
+      const next = sourceOf(null, p.html, read(p.html).nodes);
+      if (canGoOn(m.source, next)) goOn(m, instance(p), p, next);
+    }
+    const leaving = [...mounted.values()].filter((m) => !want.has(m.key) || instance(want.get(m.key)[0]) !== m.id);
+    const smashed = goesOn && !calm.matches && !document.hidden ? leaving.filter((m) => m.key === m.name) : []; // Not the drafts.
+    const wrecks = smash.copy(smashed);
+    leaving.forEach(unmount);
+    if (effects && (!dress || instance(dress) !== effects.id)) takeOff();
+    if (data.shared) hub.take(data.shared); // Between the two pages, so neither sees the data of the other.
+    for (const [key, [p, ghost]] of want) if (!mounted.has(key)) mount(key, instance(p), p, { ghost, past: data.past, still: Boolean(data.enter), slam: smashed.some((m) => m.key === key) });
+    if (dress && !effects) putOn(instance(dress), dress, data.past);
+    slots.serve();
+    smash.fly(wrecks, world);
+
+    for (const { el } of mounted.values()) el.classList.remove("left", "right");
+    world.classList.remove("left");
+    world.classList.toggle("hand", data.changed.length > 0);
+    const [left, right] = ["", "after:"].map((side) => data.changed.map((name) => mounted.get(side + name)).filter(Boolean));
+    for (const { el } of left) el.classList.add("left");
+    for (const { el } of right) el.classList.add("right");
+    halves = [...left, ...right];
+    slide(data.split);
+    // The vote on wiping the page: what is there gives way as the votes come in.
+    for (const { tally: { a, b } } of data.duels) {
+      world.classList.add("left");
+      world.style.setProperty("--split", `${(100 * (a + 1)) / (a + b + 2)}%`);
+    }
+    // The script that started last comes last: for a hang that no turn explains.
+    const scripts = onStage().filter((m) => m.on && m.started).sort((a, b) => a.started - b.started).map(({ jobId, run }) => [jobId, run]);
+    say({ drawn: data.no, scripts });
+  }
+
+  // While the browser takes its picture of the old page, whatever arrives waits in order.
+  let held = null;
+  function enter(data) {
+    held = [];
+    document.startViewTransition(() => {
+      const late = held;
+      held = null;
+      show(data);
+      const { style } = document.documentElement;
+      style.setProperty("--x", `${data.enter[0]}%`);
+      style.setProperty("--y", `${data.enter[1]}%`);
+      late.forEach(receive);
+    }).ready.catch((e) => console.info(e.message)); // Skipped, because a newer change took over or the tab is hidden.
+  }
+  function receive(data) {
+    if (held) held.push(data);
+    else if (data.pieces) (data.enter && document.startViewTransition && !calm.matches ? enter : show)(data);
+    else if (data.shared) hub.take(data.shared);
+    else {
+      const crossed = effectsOf(sheet) !== effectsOf({ ...sheet, split: data.split });
+      sheet = { ...sheet, split: data.split };
+      if (crossed) show(sheet); else slide(data.split);
+    }
+  }
+
+  addEventListener("message", ({ source, data }) => {
+    if (source !== shell) return;
+    if (data.go) turns.go(data.go);
+    else if (data.answers) hub.answer(data.answers);
+    else if (data.lib) libs.take(data);
+    else receive(data);
+  });
+  // A second listener, because what the first one resolved runs between the two.
+  addEventListener("message", ({ source, data }) => { if (source === shell && data.go) turns.end(); });
+  say({ ready: true });
+})();
+</script>

@@ -1,0 +1,308 @@
+// Runs the real main page script in a stand-in for a browser.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
+import { menuFor, PROVIDERS } from "../server/cook-model.mjs";
+import { wordsFor } from "../server/language.mjs";
+import { El, openBrowser } from "./fake-dom.mjs";
+
+const KEY = "sk-MARKED-key", words = wordsFor("en"), t = (key) => words.words[key];
+const say = (body, status = 200) => new Response(JSON.stringify(body), { status });
+const verdicts = { [KEY]: { valid: true }, "sk-poor": { valid: false, kind: "balance" }, "sk-wrong": { valid: false, kind: "key" } };
+const answers = {};
+let nextId = 0, promptAnswer = () => say({ id: `j${++nextId}` }, 202);
+
+const browser = await openBrowser({ words, menu: { demo: false, providers: menuFor(PROVIDERS) }, async answer(url, { body }) {
+  if (url.startsWith("/key")) { const { apiKey } = JSON.parse(body); return apiKey === "sk-many" ? say({ error: "fast" }, 429) : say(verdicts[apiKey]); }
+  if (url.startsWith("/prompt")) return promptAnswer();
+  if (url.startsWith("/shared")) return say({ answers: JSON.parse(body).ops.map(() => true) });
+  return answers[url.split("?")[0]]?.() ?? say({});
+} });
+const { $, storage, requests } = browser;
+await import("../public/shell.js");
+
+const settle = () => sleep(5);
+const prompts = () => requests.filter((r) => r.url.startsWith("/prompt")).map((r) => JSON.parse(r.body));
+const type = async (id, text) => { $(id).value = text; await $("ask").requestSubmit(); await settle(); };
+const paste = async (text) => { $("apikey").value = text; $("apikey").oninput({ inputType: "insertFromPaste" }); await settle(); };
+const server = ({ mine = [], taken, ...state }) => {
+  const [source] = browser.sources;
+  source.onmessage({ data: JSON.stringify({ page: "home", people: 1, here: 1, queued: 0, duels: [], jobs: [], order: (state.jobs ?? []).map((j) => j.id), previews: [], ...state }) });
+  source.dispatchEvent(new MessageEvent("mine", { data: JSON.stringify({ jobs: mine, taken }) }));
+};
+const radio = (box, value) => [...$(box).querySelectorAll("input")].find((i) => i.value === value);
+const stage = $("stage").children[0].contentWindow;
+const fromStage = (data) => browser.page.dispatchEvent(Object.assign(new Event("message"), { source: stage, data }));
+
+test("a prompt sent without a key waits for one, then goes out by itself", async () => {
+  fromStage({ ready: true });
+  assert.equal($("model").textContent, "DeepSeek Flash");
+  await type("prompt", "a cat");
+  assert.equal($("panel").open, true);
+  assert.equal($("prompt").value, "a cat", "nothing typed is lost");
+  assert.equal(prompts().length, 0);
+  assert.equal($("get").href, "https://platform.deepseek.com/api_keys");
+
+  for (const [key, word] of [["sk-wrong", "key-bad"], ["sk-poor", "key-empty"], ["sk-many", "key-rate"]]) {
+    await paste(key);
+    assert.equal($("verdict").textContent, t(word));
+    assert.equal($("apikey").getAttribute("aria-invalid"), "true");
+    assert.equal(storage.getItem("key.deepseek"), null, "only a key that works is kept");
+  }
+  await paste(`  ${KEY}\n`);
+  assert.equal($("panel").open, false);
+  assert.equal($("apikey").value, "");
+  assert.equal(storage.getItem("key.deepseek"), KEY);
+  assert.deepEqual(prompts(), [{ prompt: "a cat", page: "home", provider: "deepseek", model: "deepseek-flash", apiKey: KEY }]);
+  assert.equal($("prompt").value, "");
+});
+
+test("each provider has its own key, a choice is remembered, and a key can be deleted", async () => {
+  $("model").onclick();
+  assert.equal($("panel").open, true);
+  assert.equal($("forget").hidden, false);
+  radio("providers", "gemini").onchange();
+  assert.equal($("model").textContent, "Gemini 3.5 Flash-Lite");
+  assert.equal($("forget").hidden, true);
+  assert.equal($("get").href, "https://aistudio.google.com/api-keys");
+  $("choose").requestSubmit();
+  assert.equal($("verdict").textContent, t("key-missing"));
+  assert.equal($("panel").open, true);
+  radio("models", "gemini-3.8-flash").onchange();
+  assert.deepEqual(JSON.parse(storage.getItem("model")), { provider: "gemini", model: "gemini-3.8-flash" });
+  radio("providers", "deepseek").onchange();
+  $("choose").requestSubmit();
+  assert.equal($("panel").open, false);
+  assert.equal(prompts().length, 1, "nothing was waiting, so nothing is sent");
+
+  $("model").onclick();
+  $("forget").onclick();
+  assert.equal(storage.getItem("key.deepseek"), null);
+  $("panel").close();
+  await type("prompt", "later");
+  assert.equal($("panel").open, true);
+  $("panel").close(); // Changed their mind: a key pasted another time must not send this.
+  $("model").onclick();
+  await paste(KEY);
+  assert.equal(prompts().length, 1);
+  assert.equal($("prompt").value, "later");
+});
+
+test("an answer about a key that arrives after the provider was changed is ignored", async () => {
+  storage.removeItem("key.deepseek");
+  $("model").onclick();
+  $("apikey").value = KEY;
+  $("apikey").oninput({ inputType: "insertFromPaste" });
+  radio("providers", "gemini").onchange();
+  await settle();
+  assert.equal(storage.getItem("key.gemini"), null);
+  assert.equal(storage.getItem("key.deepseek"), null);
+  radio("providers", "deepseek").onchange();
+  await paste(KEY);
+  $("panel").close();
+});
+
+test("my failed prompt says why and stays, and a bad key is one click from the panel", async () => {
+  $("prompt").value = "";
+  const failed = (id, why) => ({ id, prompt: `prompt ${id}`, stage: "failed", page: "home", why, tail: "", chars: 0, box: null });
+  server({ mine: [failed("f1", "declined")] });
+  assert.equal($("burnt").hidden, false);
+  assert.ok($("burnt").textContent.includes(t("why-declined")) && $("burnt").textContent.includes("prompt f1"));
+  assert.equal($("mine").children.length, 0, "it is said once");
+  server({ mine: [] });
+  assert.equal($("burnt").hidden, false, "the server forgets it after a few seconds, the page does not");
+  $("burnt").onclick();
+  assert.equal($("burnt").hidden, true);
+  assert.equal($("prompt").value, "prompt f1");
+  assert.equal($("panel").open, false);
+
+  for (const [id, why, word] of [["f2", "model-key", "key-bad"], ["f3", "model-balance", "key-empty"]]) {
+    $("prompt").value = "";
+    server({ mine: [failed(id, why)] });
+    $("burnt").onclick();
+    assert.equal($("panel").open, true, why);
+    assert.equal($("verdict").textContent, t(word));
+    assert.equal($("prompt").value, `prompt ${id}`);
+    $("panel").close();
+  }
+  server({ mine: [failed("f3", "model-balance")] });
+  assert.equal($("burnt").hidden, true, "a dismissed failure does not come back");
+});
+
+test("a prompt the server refuses is given back with the reason", async () => {
+  promptAnswer = () => say({ error: "full" }, 503);
+  await type("prompt", "too late");
+  assert.equal($("prompt").value, "too late");
+  assert.ok($("burnt").textContent.includes(t("full")));
+  promptAnswer = () => say({ error: "key" }, 400);
+  await type("prompt", "odd key");
+  assert.equal($("panel").open, true);
+  $("panel").close();
+});
+
+test("the key goes to /key and /prompt only, and never to the stage", async () => {
+  server({ pieces: [{ page: "home", name: "cat", box: [0, 0, 9, 9], html: "x", rev: 1, jobId: "j1" }], news: [], rev: 1 });
+  fromStage({ running: "j1" });
+  fromStage({ shared: { id: 1, piece: "cat", op: "set", key: "k", json: "1" } });
+  await settle();
+  const wire = JSON.stringify([...$("stage").children].map((f) => [f.contentWindow.heard, f.src, f.attributes]));
+  assert.ok(wire.includes(`"pieces"`) && wire.includes(`"go"`));
+  assert.equal(wire.includes("MARKED"), false);
+  assert.deepEqual([...new Set(requests.filter((r) => JSON.stringify(r).includes("MARKED")).map((r) => r.url.split("?")[0]))].sort(), ["/key", "/prompt"]);
+  assert.equal(requests.some((r) => r.url.includes("MARKED")), false);
+  assert.ok(El.focused);
+});
+
+test("only a wipe is put to a vote, and the choice goes to the server by page", async () => {
+  server({ duels: [{ page: "home", until: Date.now() + 9000, prompt: "wipe it", tally: { a: 0, b: 0 } }] });
+  const [keep, wipe] = $("duels").querySelectorAll("button");
+  assert.deepEqual([keep.textContent, wipe.textContent], [t("keep"), "wipe it"]);
+  keep.onclick();
+  await settle();
+  assert.deepEqual(JSON.parse(requests.findLast((r) => r.url.startsWith("/vote")).body), { page: "home", side: "a" });
+  assert.equal(keep.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(stage.heard.findLast((m) => m.pieces).duels.map((d) => d.tally), [{ a: 0, b: 0 }]);
+  server({});
+  assert.equal($("duels").children.length, 0);
+});
+
+test("a piece that is changed again and again flickers on nobody's screen", () => {
+  const cat = (rev) => ({ page: "home", name: "cat", box: [0, 0, 9, 9], html: "x", rev, jobId: `c${rev}` });
+  const drawn = () => stage.heard.findLast((m) => m.pieces).pieces.map((p) => p.rev);
+  server({ pieces: [{ ...cat(50), name: "hat" }], news: [], rev: 50 });
+  for (const rev of [51, 52, 53]) server({ pieces: [{ ...cat(rev), name: "hat" }], news: [], rev });
+  assert.deepEqual(drawn().filter((rev) => rev > 49), [50]);
+});
+
+const change = (rev, more) => ({ rev, t: "put", page: "home", name: "cat", box: [0, 0, 9, 9], prompt: `p${rev}`, job: `x${rev}`, at: 0, ...more });
+const notes = () => $("taken").children;
+
+test("a tug is one entry in the list that unfolds, with both prompts", () => {
+  const round = (rev, n) => change(rev, { tug: { round: n, from: 56, against: `p${rev - 1}` } });
+  server({ rev: 58, news: [change(56), round(57, 2), round(58, 3)] });
+  const [li] = $("log").children, [main, , all] = li.children;
+  assert.deepEqual([...main.querySelectorAll("q")].map((q) => q.textContent), ["p58", "p57"]);
+  assert.match(main.textContent, /Round 3 · cat/);
+  assert.deepEqual([all.hidden, all.children.length], [true, 3]);
+  main.onclick();
+  assert.equal(all.hidden, false);
+  server({ rev: 59, news: [round(59, 4)] });
+  const [again] = $("log").children;
+  assert.deepEqual([again.children[2].hidden, again.children[2].children.length], [false, 4], "it stays open");
+  const tag = [...$("spots").querySelectorAll("p")].at(-1);
+  assert.equal(tag.textContent, "Round 4p59p58");
+});
+
+test("a prompt in the list is translated with the key and model of whoever clicks", async () => {
+  answers["/translate"] = () => say({ text: "Ein Hut", usd: 0.0001 });
+  const [news, , button] = $("log").children[0].children[1].children, { apiKey, provider, model } = prompts().at(-1);
+  await button.onclick();
+  const sent = requests.filter((r) => r.url.startsWith("/translate")).map((r) => JSON.parse(r.body));
+  assert.deepEqual(sent, [{ rev: 59, lang: "en", provider, model, apiKey }]);
+  assert.equal(news.children[0].textContent, "Ein Hut");
+});
+
+test("someone who loses a piece is told by which prompt, and one click brings it back", async () => {
+  server({ rev: 61, news: [change(60), change(61)], taken: [{ rev: 60, t: "put", page: "home", name: "cat", prompt: "a dog instead", round: 7 }] });
+  const [text, prompt, back] = notes()[0].children;
+  assert.match(text.textContent, /^Round 7 · Your .?cat.? was replaced$/);
+  assert.equal(prompt.textContent, "a dog instead");
+  answers["/restore"] = () => say({ error: "fast" }, 429);
+  await back.onclick();
+  assert.ok(notes()[0].textContent.includes(t("too-fast")), "it stays for another try");
+  answers["/restore"] = () => say({});
+  await notes()[0].children[2].onclick();
+  assert.deepEqual(JSON.parse(requests.findLast((r) => r.url.startsWith("/restore")).body), { rev: 60 });
+  assert.equal(notes().length, 0);
+});
+
+test("a note about a mixture says in how many places, and several about one piece are one", () => {
+  storage.setItem("jobs", "[]");
+  const covered = (rev, places) => ({ rev, t: "put", page: "home", name: "cat", prompt: `p${rev}`, places });
+  server({ rev: 61, news: [change(61)], taken: [covered(40, 1)] });
+  assert.match(notes()[0].textContent, /^1 change to your .?cat.? was overwrittenp40/);
+  server({ rev: 61, news: [], taken: [covered(41, 2), covered(42, 3)] });
+  assert.equal(notes().length, 1);
+  assert.match(notes()[0].textContent, /^5 changes to your .?cat.? were overwrittenp42/);
+  server({ rev: 61, news: [], taken: [covered(43, 2), { ...covered(44), places: undefined }] });
+  assert.match(notes()[0].textContent, /was replaced/);
+  notes()[0].children[3].onclick();
+});
+
+test("a wipe is one note for all my pieces, a piece that is mine again needs none, and a note can be closed", async () => {
+  const lost = (rev, name) => ({ rev, t: "wipe", page: "home", name, prompt: "wipe it" });
+  storage.setItem("jobs", "[]");
+  server({ rev: 62, news: [change(62)], taken: [lost(50, "cat"), lost(51, "hat")] });
+  assert.equal(notes().length, 1);
+  assert.match(notes()[0].textContent, /cat.*, .?hat/);
+  let asked = requests.length;
+  await notes()[0].children[2].onclick();
+  assert.deepEqual(requests.slice(asked).map((r) => JSON.parse(r.body).rev), [50, 51]);
+  server({ rev: 63, news: [change(63)], taken: [{ ...lost(50, "cat"), t: "remove" }] });
+  server({ rev: 64, news: [change(64, { job: "j1" })] });
+  assert.equal(notes().length, 0, "another tab brought it back");
+  server({ rev: 65, news: [change(65)], taken: [{ ...lost(50, "cat"), t: "remove" }] });
+  notes()[0].children[3].onclick();
+  assert.equal(notes().length, 0);
+});
+
+test("the number of people on this page stands out, with the whole site beside it", () => {
+  server({ people: 1234, here: 1234 });
+  assert.equal($("online").hidden, false);
+  assert.equal($("online").textContent, "1,234 on this page1,234 online in total");
+  assert.equal($("online").querySelector("b").textContent, "1,234");
+  server({ people: 1200, here: 12 });
+  assert.equal($("online").textContent, "12 on this page1,200 online in total");
+  assert.equal($("online").querySelector("b").textContent, "12");
+});
+
+test("what my own piece throws goes to the server once each, a few for each version, and never from a replay or for others", async () => {
+  storage.setItem("jobs", "[]");
+  const sent = () => requests.filter((r) => r.url.startsWith("/broke")).map((r) => JSON.parse(r.body));
+  promptAnswer = () => say({ id: "own" }, 202);
+  await type("prompt", "a game");
+  // The version on screen is someone's, the script in it is mine, or the other way round.
+  for (const broke of [["theirs", "x is not defined", "own"], ["own", "x is not defined", "own"], ["own", "x", "theirs"], ["own", 5, "own"], ["own", " ", "own"], "own", ["own", "x", ["own"]], ["own", "x"], null]) fromStage({ broke });
+  await settle();
+  assert.deepEqual(sent(), [{ run: "own", error: "x is not defined" }]);
+  for (let i = 0; i < 20; i++) fromStage({ broke: ["own", `${i} ${"y".repeat(5000)}`, "own"] });
+  assert.equal(sent().length, 5);
+  assert.ok(sent().every(({ error }) => error.length <= 300));
+});
+
+test("my change that went live shows its cost and a button that asks again with thought", async () => {
+  const live = (id, more) => ({ id, prompt: `do ${id}`, stage: "live", page: "home", tail: "", chars: 9, box: null, again: true, usd: 0.00213, ...more });
+  const note = () => $("again"), button = () => note().querySelector("button");
+  assert.equal(note().hidden, true);
+  server({ mine: [live("a1", { again: false }), live("a2", { stage: "thinking", secs: 12 })] });
+  assert.equal(note().hidden, true, "not before it is live");
+  assert.match($("mine").children[1].textContent, /Thinking.*12s/);
+  server({ mine: [live("a2")] });
+  server({ mine: [] });
+  assert.equal(note().hidden, false, "it stays when the server has forgotten the prompt");
+  assert.ok(note().textContent.includes("$0.0021") && note().textContent.includes("do a2") && button().textContent === t("not-fixed"));
+  const asked = () => JSON.parse(requests.findLast((r) => r.url.startsWith("/prompt")).body);
+
+  promptAnswer = () => say({ error: "fast" }, 429);
+  await button().onclick();
+  assert.deepEqual(asked(), { again: "a2", provider: "deepseek", model: "deepseek-flash", apiKey: KEY });
+  assert.ok(note().textContent.includes(t("too-fast")));
+  promptAnswer = () => say({ error: "gone" }, 410);
+  await button().onclick();
+  assert.ok(note().textContent.includes(t("stage-gone")));
+  promptAnswer = () => say({ id: "a3" }, 202);
+  await button().onclick();
+  assert.equal(note().hidden, true);
+  assert.ok(JSON.parse(storage.getItem("jobs")).includes("a3"));
+  server({ mine: [live("a2"), live("a3", { usd: null })] });
+  assert.equal(note().hidden, false);
+  assert.equal(note().textContent.includes("$"), false, "no cost is made up");
+  await type("prompt", "something else");
+  assert.equal(note().hidden, true, "the next prompt closes it");
+});
+
+test("a prompt that failed says what it cost too", () => {
+  $("prompt").value = "";
+  server({ mine: [{ id: "f9", prompt: "p", stage: "failed", page: "home", why: "code", tail: "", chars: 0, box: null, usd: 0.0123 }] });
+  assert.ok($("burnt").textContent.includes("$0.012"));
+});

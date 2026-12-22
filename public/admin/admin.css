@@ -1,0 +1,42 @@
+/* The colors are those of ../style.css, which a test compares. Dark, because the ring around what has the focus shows best on it. */
+:root{--ink:#0b0b0f;--paper:#fff;--hot:#c6ff00;--card:#1d1d25;--soft:#a5a5b0;--line:#777784;--bad:#ff5a4f;color-scheme:dark;font-family:system-ui,sans-serif;line-height:1.5}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:14px;background:var(--ink);color:var(--paper)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:1200px;margin-inline:auto}
+main{max-width:1200px;margin-inline:auto}
+h1{margin:0;margin-inline-end:auto;font-size:24px}
+h2{margin:14px 0 4px;font-size:22px;line-height:1.3}
+h3{margin:24px 0 8px;font-size:16px}
+p{margin:4px 0}
+ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+small,#facts,#key-note,#warning,#use-note,section section>p{color:var(--soft);font-size:14px}
+.theirs{overflow-wrap:anywhere;white-space:pre-wrap;unicode-bidi:isolate}
+button,select,input{min-height:44px;border-radius:14px;color:inherit;font:inherit}
+button{padding:8px 18px;border:1px solid var(--line);background:var(--card);font-weight:700;cursor:pointer}
+button[aria-pressed=true],.hot{border-color:var(--hot);background:var(--hot);color:var(--ink)}
+.danger{border-color:var(--bad);background:var(--bad);color:var(--ink)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+#say{min-height:1.5em;margin-block:8px;color:var(--hot);font-weight:600}
+#login{max-width:440px;margin-inline:auto}
+label{display:block;font-weight:600}
+input,select{width:100%;padding:8px 14px;border:1px solid var(--line);background:var(--card)}
+[aria-invalid]{border-color:var(--bad)}
+#wrong{min-height:1.5em;color:#ff8a80;font-weight:600}
+#desk{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px;align-items:start}
+#which{margin:4px 0 12px}
+#list button{display:grid;gap:2px;width:100%;padding:10px 14px;text-align:start;font-weight:400}
+#list b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#list [aria-current]{border-color:var(--hot);box-shadow:inset 4px 0 var(--hot)}
+#screen iframe{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--line);background:var(--paper)}
+.film{display:flex;flex-wrap:wrap;gap:6px}
+.film img{border-radius:8px;background:var(--paper)}
+#more li,#holders li{padding:10px 14px;border-radius:14px;background:var(--card)}
+summary{min-height:44px;padding:10px 0;font-weight:600;cursor:pointer}
+pre{max-height:60vh;margin:0;padding:12px;overflow:auto;border-radius:14px;background:var(--card);font:13px/1.5 ui-monospace,monospace}
+/* One thing at a time where there is no room for two. */
+@media (max-width:800px){
+  #desk{grid-template-columns:minmax(0,1fr)}
+  #desk:has(#item:not([hidden])) #side{display:none}
+}

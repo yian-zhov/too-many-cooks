@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<!-- No words here: the server fills them in, in the viewer's language. See server/language.mjs. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="stage" content="__STAGE__">
+<title data-t="title"></title>
+__TAGS__
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/reactions.css">
+<link rel="stylesheet" href="/stickers.css">
+<main>
+<button id="skip" class="chip" type="button" data-t="skip"></button>
+<h1 class="unseen" data-t="title"></h1>
+<div id="duels"></div>
+<div id="view">
+<div id="stage"></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<p id="hello" data-t="hello" hidden></p>
+<div id="spots"></div>
+<div id="warp" role="status"></div>
+<div id="cut" hidden>
+  <i></i>
+  <b class="chip" data-t="before"></b>
+  <b class="chip" data-t="after"></b>
+  <input id="split" type="range" min="0" max="100" step="0.5" value="50" data-t-label="compare">
+</div>
+<canvas id="reactions" aria-hidden="true"></canvas>
+<div id="aim" aria-hidden="true" hidden></div>
+</div>
+</main>
+<header>
+  <button id="pages" class="chip" type="button" popovertarget="places"></button>
+  <p id="online" class="chip" hidden></p>
+  <span id="room" class="chip" hidden></span>
+  <button id="my-work" class="chip" type="button" aria-haspopup="dialog" data-t="works"></button>
+  <button id="replay" class="chip" type="button" data-t="replay"></button>
+  <button id="flag" class="chip" type="button" aria-haspopup="dialog" data-t-label="report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4h12l-3 4 3 4H6"/></svg></button>
+</header>
+<nav id="places" popover data-t-label="pages">
+  <ul id="place-list"></ul>
+  <form id="place-new">
+    <input id="place-name" dir="auto" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" data-t-hint="page-new" data-t-label="page-new" aria-describedby="place-rule">
+    <button data-t-label="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
+    <p id="place-rule" role="status" data-t="page-rule" hidden></p>
+  </form>
+</nav>
+<form id="ask" class="dock" data-t-label="ask">
+  <div id="above">
+    <div id="notes">
+      <ol id="taken" aria-live="polite"></ol>
+      <div aria-live="polite"><button id="burnt" type="button" hidden></button></div>
+      <ol id="mine" aria-live="polite"></ol>
+      <p id="react-hint" role="status" data-t="react-hint" hidden></p>
+      <div id="again" aria-live="polite" hidden></div>
+    </div>
+    <section id="pack" data-t-label="stickers" hidden>
+      <div id="sticker-line">
+        <input id="sticker-ask" form="sticker-form" dir="auto" maxlength="120" autocomplete="off" enterkeyhint="send" data-t-hint="sticker-ask" data-t-label="sticker-ask" aria-describedby="sticker-say">
+        <button id="sticker-make" form="sticker-form" data-t="sticker-make"></button>
+      </div>
+      <div id="sticker-news"><p id="sticker-say" role="status"></p><small id="sticker-more" dir="ltr"></small><button id="sticker-key" type="button" data-t="key-change" hidden></button><i id="sticker-bar" hidden></i></div>
+      <p id="pack-none" data-t="sticker-none" hidden></p>
+      <div id="pack-list" role="group" data-t-label="stickers"></div>
+      <button id="pack-flag" class="flag" type="button" data-t="report" aria-pressed="false" hidden></button>
+    </section>
+    <div id="tray" role="toolbar" data-t-label="reactions" hidden>
+      <div id="faces"></div>
+      <button id="pack-open" type="button" data-t-label="stickers" aria-expanded="false" aria-controls="pack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="react-mute" type="button" data-t-label="react-mute" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M8.5 4.7A9 9 0 0 1 19.3 15.5M16.5 19.8A9 9 0 0 1 4.2 7.5M8.5 14.5c1.5 2 4 2.3 5.8 1.2"/></svg></button>
+    </div>
+    <button id="react" type="button" data-t-label="reactions" aria-expanded="false" aria-controls="tray"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1.8 2.4 5.2 2.4 7 0M9 9.5v.01M15 9.5v.01"/></svg></button>
+  </div>
+  <div id="line">
+    <input id="prompt" dir="auto" maxlength="280" autocomplete="off" data-t-hint="ask" data-t-label="ask">
+    <button id="model" type="button" aria-haspopup="dialog" hidden></button>
+    <button id="ai" data-t-label="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg></button>
+  </div>
+</form>
+<form id="sticker-form"></form>
+<section id="time" class="dock" data-t-label="replay" hidden>
+  <p id="what"><b></b><span dir="auto"></span><small></small></p>
+  <div id="what-more"></div>
+  <div id="marks"></div>
+  <input id="seek" type="range" min="0" value="0" data-t-label="replay">
+  <div id="keys">
+    <button id="prev" type="button" data-t-label="previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button id="next" type="button" data-t-label="next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button id="compare" type="button" aria-pressed="false" data-t="compare"></button>
+    <button id="share" type="button" data-t="share"></button>
+    <button id="share-play" type="button" data-t="share-play"></button>
+    <button id="play" type="button" data-t="play"></button>
+    <p id="shared" role="status"></p>
+  </div>
+</section>
+<aside data-t-label="feed">
+<details id="feed">
+  <summary><b data-t="feed"></b><span id="latest" dir="auto"></span></summary>
+  <div id="scroll">
+    <ol id="going"></ol>
+    <ol id="log"></ol>
+    <button id="older" type="button" hidden></button>
+  </div>
+</details>
+</aside>
+<dialog id="panel" closedby="any" aria-labelledby="panel-title">
+  <form id="choose" method="dialog">
+    <h1 id="panel-title" data-t="panel"></h1>
+    <fieldset><legend data-t="provider"></legend><div id="providers"></div></fieldset>
+    <fieldset><legend data-t="model"></legend><div id="models"></div></fieldset>
+    <label for="apikey" data-t="key"></label>
+    <input id="apikey" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" dir="ltr" aria-describedby="verdict key-note key-advice">
+    <p id="verdict" role="status"></p>
+    <a id="get" target="_blank" rel="noopener noreferrer"></a>
+    <p id="key-note" data-t="key-note"></p>
+    <p id="key-advice" data-t="key-advice"></p>
+    <div id="choices">
+      <button id="forget" type="button" data-t="key-delete" hidden></button>
+      <button id="done" data-t="done"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="works" closedby="any" aria-labelledby="works-title">
+  <h1 id="works-title" data-t="works"></h1>
+  <p id="works-note" data-t="works-note"></p>
+  <p id="works-say" role="status"></p>
+  <ol id="works-list"></ol>
+  <form method="dialog"><button data-t="close"></button></form>
+</dialog>
+<dialog id="report" aria-labelledby="report-title">
+  <form id="report-form">
+    <h1 id="report-title" data-t="report"></h1>
+    <p id="report-what" dir="auto"></p>
+    <div id="report-fields">
+      <fieldset id="report-which"><legend data-t="report-which"></legend><div id="report-things"></div></fieldset>
+      <fieldset><legend data-t="report-why"></legend><div id="report-reasons"></div></fieldset>
+      <label for="report-note" data-t="report-note"></label>
+      <textarea id="report-note" dir="auto" rows="2" maxlength="300" aria-describedby="report-private"></textarea>
+      <p id="report-private" data-t="report-private"></p>
+    </div>
+    <p id="report-say" role="status"></p>
+    <div id="report-buttons">
+      <button id="report-close" type="button" data-t="close"></button>
+      <button id="report-send" data-t="report-send"></button>
+    </div>
+  </form>
+</dialog>
+<script id="share-of" type="application/json">__SHARED__</script>
+<script id="menu" type="application/json">__MENU__</script>
+<script id="words" type="application/json">__WORDS__</script>
+<script type="module" src="/shell.js"></script>
+</html>

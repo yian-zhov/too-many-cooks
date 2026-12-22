@@ -1,0 +1,343 @@
+# Too Many Cooks
+
+One web page, one AI button, and everyone changes the same page at the same time.
+
+- Type what you want changed. Your prompt becomes a comet that moves as it is queued, planned, written and served.
+- Prompts about different things land side by side. Prompts about the same thing go live at once too, whoever made it. If two were written at the same time, both changes stay, and where they meet the later one wins, there alone. If they cannot run together even after a second answer, the later one takes the whole piece. On the screen a piece changes at most once in two seconds, and then to its newest version. Only wiping a page that is not empty is put to the room, in a 15-second vote. A tie wipes it.
+- Whoever loses a piece to someone else's prompt is told, and gets it back with one click, without a key. Whoever has only some changes covered is told in how many places, also if it was by a prompt of their own; the click then brings back their whole version. Two people who change the same piece back and forth see which round it is; ten quiet minutes end the count.
+- Every change is kept as an event. The timeline marks the big moments, any change can be seen before and after with a line you can drag, and the whole story plays in about 30 seconds.
+- A list shows what everyone asked for and what came of it.
+- Anyone can throw reactions at the page, and everyone on it sees them fly. No key needed.
+- Anyone with a key can have a sticker drawn from one sentence. It moves, joins the pack of the whole site, and everyone can throw it.
+- Prompts stay as they were written. Anyone with a key can have one translated into the language of their interface, right in the list.
+- Players pick a model, paste their own API key and pay for their own prompts. Without a key anyone can still watch, vote and play.
+- Pieces can share data, so the crowd can make guestbooks, scoreboards and games for many players.
+- The interface follows the browser's language. The crowd's own words are never translated.
+- The crowd's code runs in a sandboxed iframe on another origin. If it hangs, the shell drops that stage, skips the script it holds responsible, and opens a new one. Once half of the connected viewers report the same script, the server takes it down for everyone. A script is known by the prompt that last changed it (`run`), so a version that only got another color goes with it.
+
+## Run it
+
+Needs Node 22 or later. Its only dependency is the JavaScript engine for the server code of pieces.
+
+```sh
+npm ci               # once, before the first start
+npm start            # http://localhost:4747, players bring their own keys
+DEMO=1 npm start     # no keys: a demo cook answers
+npm test
+```
+
+The demo cook has a few canned dishes. It uses no network and costs nothing. Try `下雨`, `来一只猫`, `背景改成红色`, `guestbook`, `score` (a game for everyone who is watching), `shop` (a second page), `door` (a way there), `3d`, `physics`, `disco` or `gravity` (effects on the whole page), or `死循环` to hang the stage on purpose.
+
+By default the stage lives on `http://s<number>.localhost:4747`, so the browser has to resolve `*.localhost` to the local machine.
+
+## Pages
+
+The site has pages, each at its own address: `/` is `home`, and `/p/shop` is `shop`. A page exists as long as it has pieces. A prompt changes the page its player is on, unless it names another.
+
+A page holds 24 pieces besides its background, and 200,000 characters of code; the site holds 240 pieces. Beyond that the oldest piece sinks. Event logs written before there were pages do not load.
+
+The first button at the top lists the pages, with the people on each, and opens new ones. Going somewhere moves only the visitor who goes. The crowd's own doors:
+
+- `<button data-go="shop">` in a piece, or `go("shop")` in its script. A link to `/p/shop` works too; every other link does nothing.
+- Each visit needs a click or a key press of its own, so no page can send people away before they have done anything.
+
+## Libraries
+
+A piece gets a library with `const THREE = await use("three")`. Scripts may use top-level `await`.
+
+| Name | Version | File in `public/lib/` | SHA-256 |
+| --- | --- | --- | --- |
+| `three` | [three](https://www.npmjs.com/package/three) 0.187.0 | `three-0.187.0/three.core.js` | `613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578` |
+| | | `three-0.187.0/three.module.js` | `104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341` |
+| `anime` | [animejs](https://www.npmjs.com/package/animejs) 4.5.0 | `animejs-4.5.0/anime.esm.min.js` | `a19015a1a92d52025a2fb6703b6d67eadd1cc2aeaf880770e96e04cf6aa07be1` |
+| `matter` | [matter-js](https://www.npmjs.com/package/matter-js) 0.20.0 | `matter-js-0.20.0/matter.min.js` | `72d30be0f579eb02ce1e0b6f9d359a4f392e6837e5a26ba8be5dbee7f88e24ae` |
+
+All three are under the MIT license, which lies beside each. They come unchanged from the npm packages.
+
+- A library is loaded when a piece first asks for it, and all pieces share one copy. The main page fetches the text and hands it to the stage, which imports it from a `blob:` address. The stage itself still has no network. The files are sent compressed, and browsers keep them for good: the path holds the version, so a new version needs a new path.
+- When a piece is replaced or removed, or the visitor goes to another page, its render loops, physics runners and animations stop and its WebGL contexts are given back.
+- A browser allows only so many WebGL contexts (Safari 16, Chrome on Android about 8), so the stage uses at most 12, or 6 on touch screens. When they run out, the piece that has had one longest becomes a still picture. It starts again when there is room or when someone touches it. One piece can have 3.
+
+## Effects
+
+A piece named `effects` changes its whole page. There is one per page, and it is a change like any other: it has its place in the history, can be replaced and can be removed.
+
+- It is not in a shadow root. Its `<style>` applies to `.page`, which holds everything, and to `.piece`, one for each piece, with its name in `data-name`. Its other HTML lies over the page.
+- Its script also gets `page` and `pieces()`, the outer elements of the pieces that are there now.
+- When it goes, those outer elements are thrown away and new ones take over the running pieces. What a script changed inside a piece, or on `document` some other way, is not undone.
+- It cannot be shown by halves. A comparison shows the side that has more of the screen.
+
+## Reactions
+
+The round button above the prompt opens the tray. Pick a reaction, then click or tap the page; hold for more. The button or Esc ends it, and clicks reach the crowd's page again. With a keyboard, Enter on a reaction throws it. The last button in the tray hides everyone else's; the browser remembers that.
+
+- A reaction is an id from `public/reaction-set.js` and a place in percent of the page. The server takes nothing else, and stores and logs nothing. Each person can throw 10 a second, 20 at once.
+- Everyone on a page is sent the same bytes: for each reaction how many there were, and up to 5 of the places. A browser recognizes its own by reaction and place and does not show them twice. The rest of a big number pops up anywhere or comes down as rain.
+- At most 180 are in the air at once, 80 on touch screens and 40 with reduced motion, where they only fade. Slow frames lower that further.
+
+| | Up to 400 viewers | 2,000 viewers |
+| --- | --- | --- |
+| Sent to each viewer, at most | 10 KB/s | 2.5 KB/s (5 MB/s for everyone together) |
+| Sent every | 0.1 s | 0.2 s |
+| A browser that keeps throwing sends every | 0.2 s | 1 s (2,000 requests a second in all) |
+
+The first reaction after a pause goes out at once. Prompts, duels, votes and shared data go before reactions, and a slow viewer misses them.
+
+## Stickers
+
+The plus in the tray opens everyone's stickers. Describe one, and the player's own model draws it with the player's own key; pick one, and it is thrown like any other reaction. Making one shows each step, what went wrong and what it cost. There are no uploads.
+
+- The model answers with one animated SVG. `server/sticker-check.mjs` reads it with a parser of its own and builds a new drawing from a list of allowed elements, attributes and values. An attribute whose name does not exist in SVG is left out, as a browser would (`server/sticker-names.mjs`). Anything else is refused: scripts, event attributes, styles, `foreignObject`, images, `use`, filters, links, addresses other than `#id`, doctypes and entities. So is a drawing that does not move.
+- What is kept and sent is that new drawing as JSON, never an SVG that could be opened as a page. Browsers use it only as a picture, in an `<img>`, a cursor or on the canvas.
+- A browser need not move an animated SVG that is drawn on a canvas. So `public/sticker-film.js` computes 24 still pictures of one round, and the canvas shows the one for the moment. At most 16 stickers are kept that way, about 25 MB; with more in the air at once, the others are not drawn until one of them rests. With reduced motion the first picture is shown.
+- A sticker is known by a short id, and only that travels with a reaction. The drawing is fetched once from `GET /sticker/<id>`, which browsers may keep for good. `GET /stickers` is the pack.
+- How often each was thrown is counted together for 5 seconds and takes at most a fifth of the bytes that reactions may use. An open pack is fetched again 15 to 20 seconds after it has changed.
+
+| Limit | Value |
+| --- | --- |
+| The pack | 200 stickers; a new one replaces the one nobody has thrown for longest |
+| Each person | 10 in the pack, after which their own oldest unused one goes; one at a time, 3 at once and one more every 10 seconds |
+| Drawn at once | 20 for the whole site, 100 more wait in line |
+| One drawing | 8,000 bytes, 60 shapes, 40 animations, rounds of at most 3 seconds; 2 minutes to answer |
+
+`POST /sticker?me=...` with `{"prompt", "provider", "model", "apiKey"}` answers with one line of JSON for each step, the last being `"live"` or `"failed"` with the reason. It answers 400 `key` or `model`, 409 `busy`, 429 `fast` and 503 `full`. If the player leaves, the drawing is finished all the same, because it is paid for. Only the first 6 characters of a maker's public id are shown.
+
+The pack is in `<EVENT_LOG>.stickers.jsonl` and the counts are in `<EVENT_LOG>.sticker-uses.json`, saved at most once a second. A crash can lose the last second of counts.
+
+## Shared data
+
+A piece's script gets a `shared` object. A piece is known by its page and its name together. Each piece has its own data, which stays when the piece gets a new version. When the piece is removed or the page is wiped, the data is sealed: nobody sees it, and it comes back with any version from before that.
+
+| Call | What it does |
+| --- | --- |
+| `shared.get(key)`, `shared.all()` | The value now, or all of them as an object |
+| `shared.set(key, value)` | Stores any JSON value; `null` deletes the key |
+| `shared.add(key, n)` | Adds to a number on the server, so scores never overwrite each other |
+| `shared.push(key, item)` | Appends to a list, which keeps its newest 100 items |
+| `shared.on(key, fn)` | Calls `fn(value, key)` at once, with `undefined` if there is no value yet, and then on every change. `"*"` means every key; with no keys yet it is called once with `undefined` and `"*"` |
+| `shared.send(message)`, `shared.onMessage(fn)` | A message to everyone watching, the sender included; never stored |
+
+Writes return a promise of `true`, or `false` when refused; the reason is in the console. A value changes locally only once the server has it. In replay, `shared` is empty and refuses every write.
+
+| Limit | Value |
+| --- | --- |
+| Key, value, message | 64 characters, 8 KB, 1 KB |
+| Keys and size per piece | 200 keys, 64 KB |
+| Whole site | 512 KB; data that comes back may go over it, and then nothing can grow until there is room |
+| Sealed data | 2 MB for the whole site; what was sealed longest ago is dropped first |
+| Requests per person | 20 a second, 40 at once |
+| All shared data sent to all viewers | About 400 KB per 0.1 s, half for values and half for messages, and never more than 4 KB of each per viewer |
+
+Over the sending budget, values wait and only the newest one of each key is sent; messages are refused. A newcomer's first copy is sent whole and is not counted. Prompts and votes always go first.
+
+The data is saved next to the event log as `<EVENT_LOG>.shared.json`, at most once a second and when the server is told to stop. A crash can lose the last second. At startup the data catches up with the changes that came after it was saved. A file in the old format, a plain list, or one from another event log is refused with a message; move it away to start with empty data.
+
+The stage has no network. Requests go to the main page, which treats them as untrusted and passes them on. All pieces run in one stage, so **a piece can pretend to be another one** and change its data. That is accepted here.
+
+When a piece is replaced, its timers, its `shared` listeners and its listeners on `document` and `window` stop. Listeners on `document.body`, or on a document reached some other way such as `root.ownerDocument`, do not.
+
+A script, what it resumes after an `await`, its answers and news from `shared`, and its timers of 100 ms or more run only after the main page has noted whose turn it is, so an endless loop there is blamed on the right piece. Once a script's top level has finished, its animation frames, faster timers and events run without that. A loop there is blamed on the newest script, which may be the wrong one. The same goes for an `await` on something else, such as an image that loads.
+
+## Bringing a version back
+
+`POST /restore?me=...` with `{"rev": 12}` puts back the version that change 12 made, if the same person wrote it, and `"page"` puts it on another page. It lands like any other change: it is live at once, is in the history and starts its server code. Each person has 26 at once and one more every two seconds. The data it shared comes back too, unless it was dropped for space, and the data of the piece it replaces is sealed in its turn. On another page it is a copy, which starts without data.
+
+| Answer | Meaning |
+| --- | --- |
+| 403 `author` | Someone else wrote it |
+| 404 `rev` | That change made no version |
+| 409 `live` | It is there already |
+| 410 `down` | It hung browsers and was taken down |
+| 429 `fast` | Too many at once |
+
+## Languages
+
+The server picks the language from `Accept-Language` and sends the page already written in it, with only that language's words. If the browser's language changes, the words change in place. To add a language, add `public/i18n/<tag>.json` with the same keys as `en.json`, and all the plural forms the language needs; the tests check both. Right-to-left languages also need an entry in `server/language.mjs`.
+
+### Translating a prompt
+
+Below each prompt in the list, and below the one the replay stands at, is a button that translates it with the viewer's own model and key. Without a key it opens the key panel, and the translation goes on once there is one. The translation appears below the original, says what it cost, and is folded away by another click. It is kept in the memory of that page only: it is not stored, not logged and not sent to anyone else, and a reload forgets it.
+
+`POST /translate?me=...` with `{"rev", "lang", "provider", "model", "apiKey"}` takes the number of a change and never a text, so it cannot serve as a translator for anything else. It answers `{"text", "usd"}`, or `{"why", "usd"}` if the model failed; 400 `key`, `model` or `lang`; 404 `rev` if no prompt was behind that change; 410 `down` if it was taken down, also while it was being translated; and 429 `fast` after 10 at once and one more every two seconds. The model gets the prompt as a quoted string and is told that nothing in it is an order. It does not think, or as little as it can, has 45 seconds, and may answer with up to 1,500 characters.
+
+## Models and keys
+
+The menu of providers and models is `PROVIDERS` in `server/cook-model.mjs`. The first provider is the default, and so is the first model of each. The server sends the menu with the page and accepts nothing that is not on it.
+
+- A key is kept in the player's browser, one per provider, after the provider has accepted it in a free request (`POST /key`).
+- Each prompt, sticker and translation carries the key to this server, which passes it to the provider. The server holds it in memory until that request is finished. It never writes, logs or broadcasts it.
+- The stage, where the crowd's code runs, is on another origin and is never told the key.
+- Whoever runs the server could read the keys that pass through. The panel tells players to use a key with a spending limit.
+
+`POST /prompt` answers 400 with `{"error":"key"}` if the key is missing or malformed, and `{"error":"model"}` if the model is not on the menu. A failing model is never replaced by the demo cook.
+
+## How a prompt is cooked
+
+Each prompt takes two calls of the model, and a third if the answer cannot be used or does not hold when it is tried.
+
+1. **Plan.** A cheap call without deep thinking sees a list of the pieces and what this visitor asked for lately. It says which piece the request is about, what kind of change it is, and whether the writer has to think.
+2. **Write.** The model sees the whole code of that one piece, its notes, the earlier requests about it and the errors its script threw in its author's browser. Of the rest of the page it sees one line for each piece, and at most three other pieces' code if the plan asks for them. It answers with edits ("find this, put that") or with whole new code.
+3. **Try.** What was written with thought is played before it goes live, in hidden sandboxed frames in its author's browser: up to four parts of at most 4 seconds, with a clock turned by hand and an empty `shared`. The model writes a check for its own change, which returns whether it holds and what it saw. The old version is played as well: a check that is content with that one too counts for nothing, and new errors, emptied lists, an empty canvas or a picture that has stopped are noticed without any check. The effects are not tried.
+4. **Mend.** An edit that does not match, a script that does not compile, server code that fails or a change that did not hold goes back once, with what was wrong. After that it goes live whatever comes out, and its author reads what was seen. If only the check was no good, a new check is enough and the code stays as it is.
+
+If someone else has changed the piece since the model was shown it, the two changes are put together, and the result is compiled, measured, tried and played like new code. If it does not run, that counts as an answer that cannot be used: the model gets the newest code and what was wrong. If the piece changes while the mixture is played, it is played once more with the newest version; after that it goes live as "Not tried out" unless it failed.
+
+One prompt gets at most two answers, whatever was wrong, and 8 minutes for them. If its author has left or the browser says nothing for 25 seconds, the change goes live and is marked "Not tried out". The check never goes live; it and what was seen are told to nobody but the author and the model. The browser fetches a draft from `GET /draft` and answers with `POST /tried`; only the author can do either.
+
+- It thinks about bugs, new features, big new things and every complaint, and always when the piece has known errors, when an answer is mended, and when the player presses "think again" beside a result of the last ten minutes.
+- What is sent has a fixed budget however full the page is: 5,500 tokens for the plan, 32,000 to write, 68,200 to mend. `server/context.mjs` has the share of each part.
+- The notes say what a piece is, what has to stay and what does not work yet. The model writes them for whoever changes the piece next. They are kept with each version and never go to browsers.
+- The player sees what the prompt cost, from the token counts the provider reports and the prices on the menu.
+
+## Trying models
+
+Two commands show how good the answers are. The first costs money, needs the network and goes through the site's own kitchen and cook. The second runs the code the models wrote, so give it no network. Both need `npm ci`.
+
+```sh
+node tools/eval-run.mjs --suite edit --models deepseek-flash --concurrency 10 < keys > edit.jsonl   # keys: one line, {"deepseek":"...","gemini":"..."}
+node tools/eval-judge.mjs < edit.jsonl
+```
+
+| Suite | What it asks | What counts |
+| --- | --- | --- |
+| `triage` | 49 requests in the words people use; only the plan | Should think and did not, should not and did, the right piece |
+| `edit` | 10 stories that go on from a real game and a full page | A simulated player tries the result: do 80 % of the living mushrooms walk 24 pixels in ten seconds, does the player get on and jump? |
+| `new` | 28 single requests, most of them for something new | The answer can be read, compiles, and its server code runs |
+| `sticker` | 10 stickers in Chinese and English | The drawing is let into the pack; otherwise what it was refused for |
+
+- `--cases id,id`, `--repeat n` and `--effort low|medium|high|max` narrow or widen a run. Results are one line of JSON each, so those of several runs can be joined with `cat`.
+- `--cap` (default 1 dollar) counts every running call at the most it could cost, so many calls side by side need a higher cap than they spend. Ask one model per command.
+- After `--seconds` (default 150) what is still running is cut off. The judge lists such runs as "not run" and leaves them out of the rates.
+- Changes are tried as on the site, but by the simulated browser of `tools/play.mjs`, in a process of its own without environment, key or files other than the project's. It has no DOM, so pieces without a canvas, pieces that load a library with `use` and checks that click are "none". Code that breaks out of it could still open network connections; see `tools/trial-apart.mjs`.
+- The judge says how many passed with the first answer and after they were sent back, and how often the trial said yes and the judge says no. That last number is the one to watch.
+- "Unknown" means that the simulated player did not find the game's variables. It is not counted as passed.
+
+## Who is who
+
+A browser makes up a private id, which is what lets it vote and send prompts as that person. The server turns it into a public id with a salted one-way hash, and only the public id is stored or sent to others. The salt is in `<EVENT_LOG>.salt`. Keep that file private and keep it with the event log: without it, everyone becomes a stranger to their own earlier changes.
+
+## Other settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `4747` | The server listens on `127.0.0.1` only; `0` takes any free port, and the first line of output says which |
+| `SHELL_ORIGIN` | `http://localhost:PORT` | Origin of the main page; POST requests from any other origin are refused |
+| `STAGE_ORIGIN` | `http://s{n}.localhost:PORT` | Origin of the crowd's code. `{n}` must be in the first label; it changes on every rebuild |
+| `EVENT_LOG` | `data/events.jsonl` | The history, one event per line, loaded again at startup |
+| `ADMIN_KEY` | | The secret of whoever takes things down, at least 32 characters, or the server does not start. With it there is a page for that at `/admin`; without it everything under `/admin` is 404. A login lasts 12 hours or until the server restarts |
+| `BURNERS` | `6` | How many prompts are cooked at once; up to 300 more wait in line |
+| `DEMO` | | `1` starts the server with the demo cook instead of real models |
+| `DEMO_PACE` | `1` | Delay multiplier for the demo cook; smaller is faster |
+
+## Load test
+
+With the server running in demo mode (`DEMO=1`), because the crowd has no keys:
+
+```sh
+npm run crowd -- 200 200 100     # viewers, prompts, players
+```
+
+It prints the answer codes, the slowest answer, the traffic per viewer, how long a change takes to reach a viewer and the longest gap between updates. `SHELL_ORIGIN` points it at another address, and `HOLD_MS` (default `15000`) sets how long it keeps watching. Players are optional and flood the shared data of the score game. The prompts really change the page.
+
+For reactions, everyone on one page and all throwing:
+
+```sh
+DEMO=1 node --import ./tools/load-probe.mjs server/index.mjs     # prints the server's load every 5 seconds
+node tools/react-crowd.mjs 2000 2000 20                          # viewers, throwers, seconds; STICKERS=1 throws the pack too
+```
+
+Measured with 2,000 viewers, the server held to 2 cores, and the crowd simulated on the same machine, so without a real network:
+
+| | 200 prompts at once | 2,000 people throwing reactions |
+| --- | --- | --- |
+| Server CPU, of one core | About 16% | About 30% |
+| Server memory, without the process for server code | 73 MB | 76 MB |
+| Sent to each viewer | 3.1 KB/s | 8.4 KB/s, of which reactions 2.5 KB/s |
+| Delay | All accepted, the slowest answer after 113 ms; a change reached viewers after 77 ms (median), 106 ms (99th percentile) | Reactions every 0.2 s, longest gap 207 ms |
+
+Chrome drew 120 frames a second under the reactions, the slowest in 9 ms; with its CPU slowed down six times, 86 a second, the slowest in 21 ms.
+
+## Memory
+
+The server code of pieces runs in a process of its own. It took 64 MB with 1 such piece, 71 MB with 21, and 513 MB with 40, the most the site allows, when all of them had filled their memory. Plan for that on top of the main process.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `server/index.mjs` | HTTP server |
+| `server/world.mjs` | The shared page: events, the vote on a wipe, bringing versions back, quarantine |
+| `server/blame.mjs` | Whose script a version runs, and what was taken down for hanging or breaking |
+| `server/landing.mjs`, `server/mix.mjs`, `server/merge.mjs` | Bringing together changes to one piece that were made at the same time |
+| `server/history.mjs` | The list of changes, and the page at any past moment |
+| `server/tugs.mjs` | Counts the rounds when two people change one piece back and forth |
+| `server/shared.mjs` | The data pieces share, and its limits |
+| `server/sealed.mjs` | The shared data of pieces that have left their page |
+| `server/runner.mjs`, `server/sandbox/` | Runs the server code of pieces in a process of its own |
+| `server/origins.mjs` | The two origins and their content security policies |
+| `server/reactions.mjs` | Merges the reactions, and their limits |
+| `server/svg-parse.mjs`, `server/sticker-check.mjs`, `server/sticker-names.mjs` | Reads a drawn sticker, and what is allowed in one |
+| `server/sticker-rules.mjs`, `server/sticker-studio.mjs`, `server/sticker-demo.mjs` | What the model is told, the line of stickers being drawn, and the demo's |
+| `server/stickers.mjs`, `server/sticker-disk.mjs` | The pack, and its files |
+| `server/translate.mjs`, `server/translate-rules.mjs` | Translating the prompt of a change, and what the model is told |
+| `server/live.mjs` | What each viewer is sent, ten times a second |
+| `server/takedown.mjs`, `server/reports.mjs`, `server/desk.mjs`, `server/admin.mjs`, `server/admin-page.mjs` | What is down, what was reported (kept in `<EVENT_LOG>.reports.jsonl` with public ids; keep it private), what can be done about it, and the login |
+| `server/http.mjs` | Reading and sending JSON |
+| `server/language.mjs` | Picks the language and writes the page in it |
+| `server/kitchen.mjs` | The prompt queue |
+| `server/identity.mjs`, `server/limiter.mjs` | Public ids, and how often a person may do something |
+| `server/patch.mjs` | Reads a cook's answer: a line of JSON, then HTML or edits |
+| `server/cook-demo.mjs`, `server/dishes-shared.mjs`, `server/dishes-fx.mjs` | The canned demo cook |
+| `server/triage.mjs`, `server/context.mjs`, `server/tokens.mjs` | The plan, and what the model is sent under its budget |
+| `server/edits.mjs`, `server/notes.mjs`, `server/past.mjs`, `server/faults.mjs`, `server/recent.mjs` | Edits, notes, earlier requests, browser errors, and answers that can be tried again |
+| `server/trials.mjs`, `server/cover.mjs` | Changes that wait for their trial and what it showed; what a piece draws and hides |
+| `public/trial.js`, `public/trial.html`, `public/trial-play.js`, `public/trial-clock.js`, `public/trial-shared.js` | Trying a change in its author's browser |
+| `tools/trial-apart.mjs`, `tools/trial-child.mjs` | The same for the eval, without a browser |
+| `server/instructions.mjs`, `server/prices.mjs` | The instructions for the model that writes, and what a call costs |
+| `server/cook-model.mjs` | The menu of models, and the real cook |
+| `public/index.html`, `public/style.css` | The main page |
+| `public/shell.js` | Prompts, and the watchdog that rebuilds a hung stage |
+| `public/steady.js` | Shows each piece's newest version, at most one every two seconds |
+| `public/votes.js`, `public/taken.js` | The vote on a wipe, and the note to someone who has lost a piece |
+| `public/notes.js` | At most two bars above the prompt, the open tray counted, and a lost piece first |
+| `public/site.js`, `public/places.js`, `public/place.js` | The page the visitor is on, and the way to the others |
+| `public/panel.js`, `public/keys.js` | Choosing a model, and the player's keys |
+| `public/view.js` | Shrinks the page beside the open list |
+| `public/feed.js`, `public/feed-list.js`, `public/spots.js` | The list of what everyone did, and what it points at on the page |
+| `public/translate.js`, `public/offers.js` | The button that translates a prompt, and what stands below each prompt |
+| `public/report.js` | The form that reports a prompt or a sticker |
+| `public/down.js` | What was taken down, so that the page can drop it |
+| `public/entered.js` | The ring that shows when the keyboard is in the crowd's page |
+| `public/replay.js`, `public/timeline.js`, `public/pager.js` | Replay, before and after, and the marks |
+| `public/shared-link.js`, `public/shared-hub.js` | Shared data in the main page and in the stage |
+| `public/piece-scope.js` | What a script is given: timers, `document` and `window` that end with their piece |
+| `public/i18n.js`, `public/i18n/` | The interface's words |
+| `public/stage.html` | Draws the pieces and the effects, and runs the crowd's code |
+| `public/stage-turns.js` | One script at a time, so the shell knows whose code hangs |
+| `public/stage-smash.js` | The old version breaking apart |
+| `public/stage-morph.js` | Changes a running piece in place when its script and its elements stay the same |
+| `public/stage-links.js` | `go` and `data-go` |
+| `public/libs.js`, `public/stage-libs.js`, `public/lib/` | The libraries |
+| `public/stage-slots.js` | Shares out the WebGL contexts |
+| `public/fx.js` | Comets and sparks |
+| `public/admin/` | The page of whoever takes things down, in English only; its files are there only with an `ADMIN_KEY` |
+| `public/reactions.js`, `public/reactions.css`, `public/reaction-set.js` | The reactions button and tray, throwing, and the reactions there are |
+| `public/reaction-own.js`, `public/reaction-swarm.js`, `public/reaction-sky.js` | Telling my own from the others', what is in the air, and drawing it |
+| `public/stickers.js`, `public/stickers.css`, `public/sticker-order.js` | The pack in the tray, and making a sticker |
+| `public/sticker-film.js`, `public/sticker-sheets.js` | The pictures of one round, and the sheets the canvas draws from |
+| `tools/react-crowd.mjs`, `tools/load-probe.mjs` | The load test for reactions |
+| `tools/crowd.mjs` | The load test |
+| `tools/eval-run.mjs`, `tools/eval-judge.mjs` | Asking real models, and judging what they made |
+| `tools/eval-suites.mjs`, `tools/eval-cases.mjs`, `tools/eval-triage-cases.mjs`, `tools/eval-turn-cases.mjs`, `tools/eval-sticker-cases.mjs`, `tools/eval-scenes.mjs`, `tools/fixtures/` | What the eval asks, and the pages it starts from |
+| `tools/eval-checks.mjs`, `tools/play.mjs`, `tools/play-worker.mjs` | What a good answer has to show, and the simulated player |
+| `test/` | Unit tests |
+
+## Before going public
+
+- **Give the stage its own domain.** Use a wildcard subdomain of a domain that serves nothing else, such as `STAGE_ORIGIN=https://s{n}.stage.example`, with wildcard DNS, a wildcard certificate and a reverse proxy in front of the server. Recovery depends on the browser giving a new subdomain a new process. Browsers may group subdomains of one registrable domain into one process, and this has not been tested on a real domain. Test it there before launch.
+- **Cut the server code off from the network.** The engine that runs the server code of pieces has no network, but if someone breaks out of it, Node 22 does not stop its process from opening connections. So cut it off outside: run the server in a container or behind a firewall that lets out only connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, and none to the internal network or the cloud provider's metadata address.
+- **Illegal content.** Nothing is checked beforehand and nothing goes by itself. Visitors report with the flag in the header, below a prompt or in the sticker pack, without a key; whoever holds `ADMIN_KEY` takes down; `/admin` lists what was reported, the most reported first, and takes down, undoes or ignores with one click. Later versions that began with a thing or were merged with it are listed with it, to be decided on one by one. A preview there runs only on request, in a frame of the stage's origin and without shared data. A takedown covers one prompt with every copy of what it made, or one sticker: it leaves the page, the history, `/at`, the replay and shared data at once, its server code stops, no model hears of it, and a restart changes nothing. It is one more line in the event log, and the content itself stays in the files on the server, so that it can be undone; whoever must erase it for good has to do that by hand. The version before does not come back by itself. A later version of the same piece may still hold the same thing and keeps its shared data, so look at the other versions in the item and take them down one by one. An open page drops it from the screen, the replay, the list, the tray and its memory as soon as it hears of it, and starts a new stage if it had drawn it; the list then says that the site owner took something down. A changed browser can still keep what it was sent. The number of reporters is only a hint, because anyone can make up more ids.
+- **Limits per person.** The queue shares its burners fairly between people, but a person is only an id the browser makes up for itself. Anyone can invent more ids, which also give more votes. The limit on shared data is per id too; the limits per piece, per page and on sending hold for everyone together. Key checks are limited per id and to about 5 a second for everyone together. There is no limit by address or account.
+- **HTTPS.** Keys pass through this server, so the main page needs HTTPS.
+- **Fake key forms.** The crowd's code can draw a form that asks for a key and share what is typed into it. The real panel is a dialog over the whole page, outside the stage, but not everyone will tell them apart.
+- **Real models.** The current instructions have not been run against a real model yet; see [Trying models](#trying-models).

@@ -1,0 +1,40 @@
+/* Reactions: the button and its tray above the prompt, and two layers over the page. */
+#reactions,#aim{position:absolute;inset:0;width:100%;height:100%}
+#reactions{pointer-events:none}
+#aim{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+/* The notes with the button in their corner, or above the open tray. Clicks beside them still reach the page. */
+#ask,#above,#notes{pointer-events:none}
+#line,#tray,#pack,#react,#notes li,#burnt,#again{pointer-events:auto}
+#above{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;margin-bottom:8px}
+#notes{grid-area:1/1/2/3;align-self:end;min-width:0}
+#tray{grid-area:2/1}
+#react{grid-area:1/2;align-self:end}
+#tray:not([hidden])~#react{grid-row:2}
+#react{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:var(--ink);color:var(--paper)}
+#react[aria-expanded=true]{background:var(--hot);color:var(--ink)}
+#react svg{width:26px;height:26px;stroke-width:2.4}
+#tray{display:flex;justify-self:end;min-width:0;max-width:100%;padding:2px;border-radius:22px;background:var(--ink);color:var(--paper)}
+#notes>#react-hint{padding:6px 14px;border-radius:14px;background:var(--ink);color:var(--paper);font-size:13px;font-weight:600;text-align:center}
+#faces{display:flex;min-width:0}
+#tray button{flex:0 1 40px;min-width:36px;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:none;color:inherit;font:25px/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#tray button[aria-pressed=true]{background:var(--hot);color:var(--ink)}
+#tray button:focus-visible{outline-offset:-2px}
+#tray [aria-pressed=true]:focus-visible{outline-color:var(--ink);outline-offset:-5px}
+#react-mute svg,#pack-open svg{width:21px;height:21px;stroke-width:2.4}
+@media (hover:hover){#tray button:not([aria-pressed=true]):hover{background:#2a2a33}}
+@media (prefers-reduced-motion:no-preference){
+#react,#faces button{transition:scale .22s cubic-bezier(.2,1.8,.4,1),rotate .22s}
+#react:active,#faces button:active{scale:.8}
+#react[aria-expanded=true]{rotate:12deg}
+#faces button[aria-pressed=true]{scale:1.12}
+#faces button{animation:react-in .34s cubic-bezier(.2,1.7,.4,1) calc(var(--i)*18ms) backwards}
+@keyframes react-in{from{opacity:0;transform:translateY(18px) scale(.2) rotate(-40deg)}}
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){#faces button:hover{scale:1.3}}
+/* On a phone the tray stays one line, and the faces are swiped sideways. The last one fades to say that there are more. */
+@media (max-width:600px){
+#faces{--to:right;overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding-inline-end:20px;mask-image:linear-gradient(to var(--to),#000 calc(100% - 28px),#0000)}
+[dir=rtl] #faces{--to:left}
+#tray button{flex:none}
+#tray #faces [aria-pressed=true]{scale:1}
+}
