@@ -66,7 +66,7 @@ const mend = (html, edits) => edits.reduce((text, [from, to]) => { assert.equal(
 
 test("being thrown back is counted with a player who looks where it is going, so a repair is told from none", async () => {
   const V2 = MARIO[1].html, repaired = mend(V2, REPAIR);
-  const of = (html) => judge(edited("rewind", html), (h) => playApart(h)); // A minute of play for each of fifteen players takes a while on a busy machine.
+  const of = (html) => judge(edited("rewind", html), (h) => playApart(h)); // A minute of play for each of ten players takes a while on a busy machine.
   for (const html of [repaired, repaired.replace(/\bplayer\b/g, "me")]) { // Another real answer kept the player in an object of another name.
     const { verdict: v, notes } = await of(html);
     assert.equal(v, "passed", notes);

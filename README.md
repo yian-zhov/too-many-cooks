@@ -248,6 +248,7 @@ node tools/eval-judge.mjs < edit.jsonl
 - Changes are tried as on the site, but by the simulated browser of `tools/play.mjs`, in a process of its own without environment, key or files other than the project's. It has no DOM, so pieces without a canvas, pieces that load a library with `use` and checks that click are "none". It draws nothing either, so what a check says that reads pixels is not counted. Code that breaks out of it could still open network connections; see `tools/trial-apart.mjs`.
 - The judge says how many passed with the first answer and after they were sent back, and how often the trial said yes and the judge says no. That last number is the one to watch.
 - "Unknown" means that the simulated player did not find the game's variables. It is not counted as passed.
+- Whether a player is still "thrown back" is told by five players who know the holes from the game's own map and jump before them, before mushrooms and when something stops them. Three have to reach the flag, and three of them together, without the best and the worst, may be thrown back at most half as often as before.
 
 ## Who is who
 

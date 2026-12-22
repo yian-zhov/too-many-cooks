@@ -11,7 +11,7 @@ export const WALK_PX = 24; // A mushroom that covers less than this in ten secon
 // What the game calls its things. The user's own game uses the first of each, and an edit keeps the names.
 const NAMES = {
   enemies: ["enemies", "goombas", "mushrooms", "foes", "monsters"], player: ["player", "hero", "mario"],
-  goal: ["flagX", "goalX", "endX"], cols: ["cols", "COLS"], tile: ["TS", "TILE", "tile"],
+  goal: ["flagX", "goalX", "endX", "FLAG_X"], cols: ["cols", "COLS"], rows: ["rows", "ROWS"], tile: ["TS", "TILE", "tile"], solid: ["solid"],
 };
 // `player` is the name of the player if it is none of these.
 const probeFor = (player) => `({ ${Object.entries({ ...NAMES, ...(player && { player: [player] }) }).map(([key, names]) => `${key}: ${names.map((n) => `typeof ${n} !== "undefined" ? ${n} : `).join("")}null`).join(", ")} })`;
@@ -227,32 +227,43 @@ async function runner(html, style, player) {
   return { far: far - start };
 }
 
-// Runs to the right for a minute and looks where it is going, as somebody who can play does. It jumps `ahead` pixels before a living
-// mushroom at its own height, and before every place where it was thrown back once, such as the edge of a hole: `traps`, the last
-// places where it stood. Whoever runs into everything is thrown back in a good game, too, so `runner` cannot tell that.
-async function looker(html, ahead, player, known = []) {
-  const game = await open(html, player), first = game.look().player;
-  if (typeof first?.x !== "number") return null;
-  const wide = first.w ?? 12, traps = [...known];
-  let { x, y } = first, stood = x, back = 0, held = 0, still = 0;
+// Where the ground is missing, from left to right in pixels: [{ from, to }]. The game's own map says it, a list of rows or a function
+// (column, row): a hole is where nothing is solid in the lowest row that has anything solid. null if there is no such map.
+function holesIn({ solid, rows, cols, tile }) {
+  const isTable = Array.isArray(solid) && solid.every(Array.isArray);
+  const high = isTable ? solid.length : rows, wide = isTable ? solid[0]?.length : cols;
+  if (!(isTable || typeof solid === "function") || !(high > 0 && wide > 0 && tile > 0)) return null;
+  const rowAt = (y) => Array.from({ length: wide }, (_, x) => Boolean(isTable ? solid[y][x] : solid(x, y)));
+  const ground = Array.from({ length: high }, (_, i) => rowAt(high - 1 - i)).find((row) => row.includes(true));
+  return ground ? ground.flatMap((isSolid, x) => (isSolid ? [] : [{ from: x * tile, to: (x + 1) * tile }])) : null;
+}
+
+// Runs to the right until it is at the flag, for a minute at most, and looks where it is going, as somebody who can play does. It jumps
+// `ahead` pixels before a hole and before a living mushroom at its own height, and when something stops it. Whoever runs into everything
+// is thrown back in a good game, too, so `runner` cannot tell that. It learns nothing from being thrown back: a hole can be seen
+// beforehand and a bug cannot, so whoever jumps where it was thrown back before hides the bug.
+async function looker(html, ahead, player) {
+  const game = await open(html, player), { player: first, goal, ...map } = game.look(), holes = holesIn(map);
+  if (typeof first?.x !== "number" || typeof goal !== "number" || !holes) return null;
+  const wide = first.w ?? 12;
+  let { x, y } = first, back = 0, held = 0, spot = x, still = 0;
   game.press("ArrowRight", true);
-  for (let i = 0; i < 3600 && still < 600; i++) { // Ten seconds on one spot: it has arrived, or gets no further.
-    const { enemies } = game.look(), isNear = (at) => at + wide > x && at - x - wide < ahead;
-    const wants = traps.some((at) => at >= x && at - x < ahead) || (Array.isArray(enemies) && enemies.some((e) => isAlive(e) && isNear(e.x) && Math.abs(e.y - y) < SAME_HEIGHT));
+  for (let i = 0; i < 3600; i++) {
+    const { enemies } = game.look(), isNear = (from, to) => to > x && from - x - wide < ahead;
+    const wants = still > 3 || holes.some(({ from, to }) => isNear(from, to)) || (Array.isArray(enemies) && enemies.some((e) => isAlive(e) && isNear(e.x, e.x + wide) && Math.abs(e.y - y) < SAME_HEIGHT));
     if (wants && !held) held = 21;
     if (held) for (const key of ["Space", "ArrowUp"]) game.press(key, held > 1);
     held = Math.max(0, held - 1);
     game.frame();
     const was = { x, y };
     ({ x, y } = game.look().player);
-    still = x === was.x && y === was.y ? still + 1 : 0;
-    if (was.x - x > THROWN || was.y - y > THROWN) {
-      back++;
-      traps.push(stood);
-      stood = x;
-    } else if (y === was.y) stood = x;
+    if (was.x - x > THROWN || was.y - y > THROWN) back++;
+    if (x + wide >= goal) return { back, arrived: true };
+    // A game may let the player creep into a block and push it back out, so its place is never quite the same.
+    if (Math.abs(x - spot) > 1) [spot, still] = [x, 0];
+    else still++;
   }
-  return { back, traps: [...new Set(traps)] };
+  return { back, arrived: false };
 }
 
 // The name of whatever goes right when "right" is held and stays when it is not, for a game whose player has a name of its own.
@@ -291,19 +302,18 @@ export async function relay(was, is) {
 
 const STYLES = [0, 24, 40, 55, 75], LOOKS = [10, 16, 22, 28, 36];
 
-// { mushrooms, walking, most, length, far, back, jump } or { error }. `back` is of three players together. null stands for what could not be found in the code.
+// { mushrooms, walking, most, length, far, back, arrived, jump } or { error }. `back` is how often three players together were thrown back,
+// `arrived` how many of five reached the flag. null stands for what could not be found in the code.
 export async function play(html) {
   try {
     const { goal, cols, tile, player } = (await open(html)).look(), name = typeof player?.x === "number" ? undefined : await moverIn(html);
     const runs = (await Promise.all(STYLES.map((style) => runner(html, style, name)))).filter(Boolean);
     const best = runs.toSorted((a, b) => b.far - a.far)[0];
-    // Meeting a hole for the first time is part of a game. So they play twice, and the second time counts, without the luckiest and the clumsiest.
-    const seen = await Promise.all(LOOKS.map(async (ahead) => {
-      const first = await looker(html, ahead, name);
-      return first && (await looker(html, ahead, name, first.traps)).back;
-    }));
-    const back = seen.includes(null) ? null : seen.toSorted((a, b) => a - b).slice(1, -1).reduce((a, b) => a + b, 0);
-    return { ...await watch(html), length: goal ?? (cols && tile ? cols * tile : null), far: best ? Math.round(best.far) : null, back, jump: await jumper(html, name) };
+    const seen = await Promise.all(LOOKS.map((ahead) => looker(html, ahead, name))), told = !seen.includes(null);
+    // Without the luckiest and the clumsiest.
+    const back = told ? seen.map((one) => one.back).toSorted((a, b) => a - b).slice(1, -1).reduce((a, b) => a + b, 0) : null;
+    const arrived = told ? seen.filter((one) => one.arrived).length : null;
+    return { ...await watch(html), length: goal ?? (cols && tile ? cols * tile : null), far: best ? Math.round(best.far) : null, back, arrived, jump: await jumper(html, name) };
   } catch (e) {
     return { error: `${e.name}: ${e.message}`.slice(0, 200) };
   }

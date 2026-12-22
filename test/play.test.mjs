@@ -19,7 +19,7 @@ test("mushrooms that stand still, a player who is thrown back and a short level 
 
 test("code that does not run is an error, and what cannot be found is not made up", async () => {
   assert.match((await play("<script>nope()</script>")).error, /nope/);
-  assert.deepEqual(await play("<b>x</b>"), { mushrooms: null, walking: null, most: null, length: null, far: null, back: null, jump: null });
+  assert.deepEqual(await play("<b>x</b>"), { mushrooms: null, walking: null, most: null, length: null, far: null, back: null, arrived: null, jump: null });
 });
 
 const game = (more) => `<script>const page = 1, go = 2; let enemies = [], player = { x: 0, y: 100 }; ${more}</script>`;

@@ -2,7 +2,7 @@
 // A check answers { ok, seen }. `ok` is null if the player could not find in the code what the check is about.
 import { lostIn } from "../public/trial-play.js";
 
-const WALKING = 0.8, KEPT = 0.9, LONGER = 1.3, SCREEN = 320, HOP = 8, CALMER = 0.5;
+const WALKING = 0.8, KEPT = 0.9, LONGER = 1.3, SCREEN = 320, HOP = 8, CALMER = 0.5, PLAYERS = 5, ARRIVE = 3;
 
 const found = (value, ok, seen) => ({ ok: value === null ? null : ok, seen: value === null ? "not found in the code" : seen });
 
@@ -30,7 +30,9 @@ export const CHECKS = {
   jump: ({ after: { jump } }) => found(jump, jump >= HOP, `jumps ${jump} px high`),
   keepsLength: ({ before, after }) => found(after.length, after.length >= before.length * KEPT, `${before.length} -> ${after.length} px long`),
   longer: ({ before, after }) => found(after.length, after.length >= before.length * LONGER, `${before.length} -> ${after.length} px long`),
-  steady: ({ before, after }) => found(before.back === null ? null : after.back, after.back <= before.back * CALMER, `thrown back ${before.back} -> ${after.back} times`),
+  // A level nobody can finish is no repair, however seldom its players are thrown back.
+  steady: ({ before, after }) => found(before.back === null ? null : after.back, after.arrived >= ARRIVE && after.back <= before.back * CALMER,
+    `thrown back ${before.back} -> ${after.back} times, ${after.arrived} of ${PLAYERS} at the flag`),
   changed: ({ was, is }) => ({ ok: was.html !== is.html, seen: was.html === is.html ? "nothing changed" : "changed" }),
   bigger,
   // What the visitor had when the new version took over, played by `relay` in tools/play.mjs.
