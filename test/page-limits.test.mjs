@@ -186,8 +186,8 @@ test("what the site puts back by itself opens no page in anyone's name", () => {
 
 const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await sleep(5); assert.ok(ok(), "timed out"); };
 
-function kitchen() {
-  const world = createWorld(), k = createKitchen({ world, burners: 9 }), steps = [];
+function kitchen(burners = 9) {
+  const world = createWorld(), k = createKitchen({ world, burners }), steps = [];
   const cook = (fields) => ({
     async triage({ onUsage }) { steps.push("plan"); onUsage({ usd: 0.001 }); return planText({ target: "cat", ...fields }); },
     async* write() { steps.push("write"); yield `{}\n${fields?.html ?? `x${++n}`}`; },
@@ -219,6 +219,25 @@ test("prompts sent at once cannot slip past, not even from several browsers with
   const other = kitchen();
   for (let i = 0; i < 9; i++) assert.equal((await other.ask("ann", `p${i}`, { html: "<script>let a; let a;</script>" })).why, "code");
   assert.equal(other.k.refusal({ author: "ann", key: null }, "p9"), null);
+});
+
+test("a prompt that may open its page when it is sent, and no longer when its turn comes, fails for that reason, and the line goes on", async (t) => {
+  const { world, k, steps, cook } = kitchen(1), gate = Promise.withResolvers(), unhandled = [];
+  const note = (err) => unhandled.push(err.message);
+  process.on("unhandledRejection", note);
+  t.after(() => process.off("unhandledRejection", note));
+  for (let i = 1; i < MOST_OWN; i++) world.land(put("ann", `p${i}`));
+  k.submit("first", "bob", { triage: async () => { await gate.promise; return planText({ target: "hat" }); }, async* write() { yield "{}\nx"; } });
+  assert.equal(k.refusal({ author: "ann", key: null }, "one-more"), null);
+  k.submit("late", "ann", cook(), "one-more");
+  k.submit("next", "cat", cook());
+  world.land(put("ann", "p0"));
+  gate.resolve();
+  const jobOf = (prompt) => k.jobs.find((j) => j.prompt === prompt);
+  await until(() => unhandled.length || jobOf("next").stage === "live");
+  assert.deepEqual(unhandled, []);
+  assert.deepEqual([jobOf("late").stage, jobOf("late").why], ["failed", "own-pages"]);
+  assert.equal(steps.join(), "plan,write", "nothing was paid for the one that was refused");
 });
 
 test("an answer with server code that has no room says so, and nobody's piece goes for it", async () => {

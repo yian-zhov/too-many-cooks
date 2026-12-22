@@ -246,7 +246,7 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
       }
     } catch (err) {
       if (stop.signal.aborted) return; // takedown() has said so already.
-      const why = limit.aborted ? "timeout" : codeOf(err);
+      const why = limit?.aborted ? "timeout" : codeOf(err); // There is no limit yet if it was refused when its turn came.
       console.warn("prompt failed", id, why, quoted(err.message), err.detail ? quoted(err.detail) : "");
       const { page: on, target } = jobs.get(id);
       failures = [...failures, { jobId: id, author, prompt, page: on, target, why, at: now() }].slice(-MAX_FAILURES);
