@@ -10,6 +10,7 @@ import { HOME, NAME, nameOf, pageOf, pathOf, THEME } from "./place.js";
 import { createPlaces } from "./places.js";
 import { createKeys } from "./keys.js";
 import { withoutKeys } from "./key-shape.js";
+import { createLead } from "./lead.js";
 import { createLibrary } from "./libs.js";
 import { createNotes } from "./notes.js";
 import { createOffers } from "./offers.js";
@@ -170,7 +171,8 @@ function openStage(wait = 0) {
   mine.onload = () => { if (++loads > 1 && mine === frame) stageLeft(); };
   $("stage").replaceChildren(frame);
 }
-// A piece has loaded the page again or gone to another one, often for "Play again". Nobody can tell which piece it was, so none is to blame.
+// A piece has asked for a new stage after a click, or the page has left although stage-stay.js keeps it from that. Which piece
+// did that cannot be proved, so none is to blame.
 function stageLeft() {
   const hadKeyboard = document.activeElement === frame;
   openStage(pace.waitAfter(touched));
@@ -184,6 +186,7 @@ function play() {
 }
 
 const entered = createEntered({ page: globalThis, document, frame: () => frame, show: (on) => $("stage").classList.toggle("entered", on) });
+createLead({ page: globalThis, document, frame: () => frame, tell: tellStage });
 $("skip").onclick = () => $(replay.open ? "seek" : "prompt").focus();
 
 const tryMine = trialsFor({ newFrame, post, lend: openLibrary, draftAt: (id) => `/draft?me=${me}&id=${id}` });
@@ -233,6 +236,7 @@ addEventListener("message", ({ source, data }) => {
     if (wait > 0) resting = setTimeout(play, wait); else play();
   }
   if (data.touched && navigator.userActivation.isActive) touched = true;
+  if (data.again && touched) { stageLeft(); return; } // "Play again" in a piece. The next one needs another click.
   if (data.secret) beware.show();
   if (data.drawn) scripts = data.scripts;
   if (data.running) { running = { job: data.running, run: data.script }; tellStage({ go: running.job }); }

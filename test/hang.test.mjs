@@ -96,6 +96,20 @@ test("a piece that does it again and again waits longer each time, but never mor
   assert.equal(isPlaying(), true);
 });
 
+test("a piece that asks for a new stage after a click gets it at once, but only one for each click", () => {
+  const old = frame(), before = crashes().length;
+  fromStage({ again: true });
+  assert.equal(frame(), old, "nobody clicked");
+  click();
+  fromStage({ again: true });
+  assert.notEqual(frame(), old);
+  const next = frame();
+  fromStage({ ready: true });
+  assert.deepEqual([isPlaying(), shown().sort(), crashes().length], [true, ["g1", "k1"], before]);
+  fromStage({ again: true });
+  assert.equal(frame(), next);
+});
+
 test("a stage cannot say by itself that somebody clicked", () => {
   loadAgain();
   fromStage({ ready: true });

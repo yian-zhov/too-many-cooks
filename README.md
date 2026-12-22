@@ -255,7 +255,7 @@ A piece can draw a box that looks like the real one. So the stage looks at every
 It looks for the shape of a key, so it cannot stop everything:
 
 - a keyboard that a piece draws on the screen, and that is clicked
-- a key without its beginning ("enter only the last half"), or with other characters mixed in
+- a key without its beginning ("enter only the last half"), or with other characters mixed in. The first letters of someone who clicks into a box and types at once may still go to the main page; that is no way past it, because the main page then tells the stage which beginning it was (`sk-`, `AIza`, `AQ.` or a part of one, never a letter after it), and no piece hears of it
 - what a piece has encrypted or shifted before it sends it on
 - the first characters of a key that is typed, see above
 - a key that is read aloud, or is in a picture or a file
@@ -268,7 +268,8 @@ Games get every key press as it is, also held down. A word such as `disk-` follo
 - **The content security policy** in `server/origins.mjs`: nothing may be loaded or sent, except pictures and media from `data:` and `blob:`. Only the stage's own scripts run, known by their hashes, and code that they start themselves. So a frame inside the stage runs no script, and neither does an attribute such as `onclick="..."`; use `addEventListener`.
 - **The sandbox**: no forms, no windows, no storage, and an origin of its own.
 - **`public/stage-doors.js`** takes away what the policy does not cover, before any piece runs: WebRTC, reading the clipboard, rewriting the document, `EditContext` and closed shadow roots.
-- If a piece loads the stage's page again or sends it to another one, the main page throws the stage away and starts a new one, with all its pieces and the shared data; what they had in `keep` or in variables is lost. Nobody can tell which piece it was, so no script is skipped or reported. After a click or a key press on the stage, as for "Play again", the new one plays at once. Otherwise it waits: a second between two starts, then twice as long each time, up to ten seconds, until a stage has played for ten seconds.
+- **`public/stage-stay.js`** keeps a piece from loading the stage's page again or sending it elsewhere: the page calls that off with `window.stop()` before the next one has come, and all pieces go on. Nobody is blamed or skipped. Pictures that are being loaded at that very moment may fail, which shows only if a piece does it all the time. "Play again" still works: when a visitor has clicked on a piece or pressed a key in it, and its own script does it, the main page starts a new stage at once, one for each click.
+- A new stage, also if the page has left all the same, comes with all its pieces and the shared data; what they had in `keep` or in variables is lost. No script is skipped or reported for it either. After a click or a key press on the stage the new one plays at once. Otherwise it waits: a second between two starts, then twice as long each time, up to ten seconds, until a stage has played for ten seconds.
 
 This is not quite the same as no network. Tried with Chromium in December 2026, `<link rel="prerender">` still sends a request to any address, and a frame, or the stage itself, that is sent to another address still makes the browser look up its name before the policy stops it. No code on a page can prevent the last one. So a piece can tell a server elsewhere what it knows, and that someone is watching. That is why a key must not get into the stage in the first place. `dns-prefetch` and `preconnect` could not be tried, and neither could Firefox and Safari.
 
@@ -450,6 +451,7 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/cook-model.mjs` | The menu of models, and the real cook |
 | `public/index.html`, `public/style.css` | The main page |
 | `public/shell.js` | Prompts, and the watchdog that rebuilds a hung stage |
+| `public/lead.js` | Tells the stage which beginning of a key was typed on the main page just before the keyboard went there |
 | `public/pace.js` | How long a new stage waits when a piece keeps loading the page again |
 | `public/steady.js` | Shows each piece's newest version, at most one every two seconds |
 | `public/votes.js`, `public/taken.js` | The vote on a wipe, and the note to someone who has lost a piece |
@@ -470,6 +472,7 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/piece-scope.js` | What a script is given: timers, `document` and `window` that end with their piece |
 | `public/i18n.js`, `public/i18n/` | The interface's words |
 | `public/stage.html` | Draws the pieces and the effects, and runs the crowd's code |
+| `public/stage-stay.js` | Keeps a piece from loading the stage's page again or sending it elsewhere |
 | `public/stage-guard.js`, `public/stage-doors.js` | Keeps API keys out of the stage, and closes the ways out that the policy leaves open |
 | `public/stage-turns.js` | One script at a time, so the shell knows whose code hangs |
 | `public/stage-smash.js` | The old version breaking apart |

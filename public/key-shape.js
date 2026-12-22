@@ -47,4 +47,8 @@ export function textsIn(value, ofNumber = () => "") {
   }
   return texts;
 }
+// The fixed beginnings of a key at the end of this text: [a whole one, with or without letters after it, one that is not whole yet], each may be "".
+// Both, because a key that ends in "A" or was typed twice in a row looks like either.
+const STARTS = ["sk-", "AIza", "AQ."], PARTS = STARTS.flatMap((start) => [3, 2, 1].filter((n) => n < start.length).map((n) => start.slice(0, n)));
+export const leadIn = (text) => [/.*(sk-|AIza|AQ\.)[A-Za-z0-9_-]*$/s.exec(text)?.[1] ?? "", PARTS.find((part) => text.endsWith(part)) ?? ""];
 export const saysKey = (value) => textsIn(value).some(holdsKey);

@@ -47,7 +47,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   const say = (m) => shell.postMessage(m, "*");
   closeDoors(window);
   createGuard({ win: window, say, find: keyStartIn, findRun: keyRunIn }); // Before every other listener on the window.
-  // For the shell: whether the visitor did something here, should a piece load the page again.
+  createStay({ win: window, say, scriptIn: jobIn, scriptAt(e) { const path = e.composedPath(); return onStage().find((m) => path.includes(m.root))?.script; } });
+  // For the shell: whether the visitor did something here, should the page be loaded again all the same.
   for (const type of ["pointerdown", "pointerup", "keydown"]) addEventListener(type, (e) => { if (e.isTrusted && !e.repeat) say({ touched: true }); }, true);
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const mounted = new Map();

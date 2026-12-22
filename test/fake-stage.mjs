@@ -96,7 +96,7 @@ export async function openStage(globals = {}) {
   });
   const names = {
     ...inputs, Math, Date, document, parent: shell, innerWidth: 1000, innerHeight: 500, DOMParser: class { parseFromString(text) { return parse(text, nodeFor); } },
-    matchMedia: () => ({ matches: false }), setInterval: (fn, ms) => { const id = setInterval(fn, ms); id.unref(); return id; }, clearInterval, setTimeout, clearTimeout, performance,
+    matchMedia: () => ({ matches: false }), setInterval: (fn, ms) => { const id = setInterval(fn, ms); id.unref(); return id; }, clearInterval, setTimeout, clearTimeout, queueMicrotask, stop() {}, performance,
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: (n) => { frames[n - 1] = null; },
     addEventListener: (type, fn, o) => (type === "message" ? ears.push(fn) : /^composition/.test(type) ? composing[type] = fn : listeners.addEventListener(type, fn, o)), removeEventListener() {},
     navigator: { userActivation: { isActive: true } }, HTMLCanvasElement: Canvas, URL, Blob, OffscreenCanvas: class { getContext() {} }, CSSStyleSheet: class { text = ""; replaceSync(text) { this.text = text; } }, ...globals,

@@ -24,6 +24,7 @@ export function createGuard({ win, say, find, findRun }) {
   const MOST = 100; // What is kept of what was typed, which may go into one box after the other.
   // What was before is forgotten then, and a word cut in two must not look like the beginning of one: "disk-" is not "sk-".
   const add = (kept, text) => { const all = kept + text; return all.length > MOST ? "a" + cut(all, -MOST) : all; };
+  let lead = ["", ""], since = ""; // The beginning of a key that still went to the main page, one of two, as that says, and what was typed since the keyboard came here.
   let quiet = false, keys = "", texts = "", known = ""; // `known` is what looked like a key in the field before, so the visitor has not put it there.
 
   const contents = (el) => {
@@ -47,10 +48,11 @@ export function createGuard({ win, say, find, findRun }) {
     const plain = getData(transfer, ["text/plain"]);
     return Boolean(find(getData(transfer, ["text/html"])) || find(getData(transfer, ["text/uri-list"]))) || comes(plain);
   }
+  const goesOn = (start) => start !== "" && find(start + since) !== "";
   function types(key) {
-    if (key === "Backspace") keys = cut(keys, 0, -1);
-    else if (key.length === 1) keys = add(keys, key);
-    return find(keys) !== "" || inWord(keys);
+    if (key === "Backspace") { keys = cut(keys, 0, -1); since = cut(since, 0, -1); }
+    else if (key.length === 1) { keys = add(keys, key); if (since.length < MOST) since += key; }
+    return find(keys) !== "" || inWord(keys) || goesOn(lead[0]) || goesOn(lead[1]);
   }
   function writes(e, field) {
     known = find(contents(field));
@@ -84,7 +86,8 @@ export function createGuard({ win, say, find, findRun }) {
     if (!quiet) {
       if (!isKey(type, e, field)) return;
       quiet = true;
-      keys = texts = known = "";
+      keys = texts = known = since = "";
+      lead = ["", ""];
       say({ secret: true });
       if (type !== "paste" && type !== "drop") empty(field); // Those two have not put anything in yet.
     } else if (type === "input") empty(field);
@@ -97,6 +100,12 @@ export function createGuard({ win, say, find, findRun }) {
   win.addEventListener("message", (e) => {
     if (!e.isTrusted || senderOf(e) !== shell) return;
     const told = messageOf(e);
-    if (told && lookUp(told, "calm")) quiet = false; // Its own property, because a script can give one to every object.
+    if (!told) return;
+    if (lookUp(told, "calm")) quiet = false; // Its own property, because a script can give one to every object.
+    const early = lookUp(told, "lead");
+    if (!early) return;
+    lead = early.value;
+    stop(e, []); // No piece hears what was typed on the main page.
   }, true);
+  win.addEventListener("focus", (e) => { if (e.isTrusted && pathOf(e, [])[0] === win) since = ""; }, true);
 }

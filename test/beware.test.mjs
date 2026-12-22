@@ -45,6 +45,17 @@ test("the notice can send a report instead", async () => {
   assert.deepEqual([box.open, $("report").open], [false, true]);
 });
 
+test("the stage hears which beginning of a key came to this page before the keyboard went there, and nothing else", async () => {
+  const { page, stage, frame, $ } = await openPage(), leads = () => stage.heard.filter((m) => "lead" in m);
+  $("prompt").focus();
+  for (const key of "sk-0f") page.dispatchEvent(Object.assign(new Event("keydown"), { key }));
+  assert.deepEqual(leads(), []);
+  frame().focus();
+  page.dispatchEvent(new Event("blur"));
+  await sleep(10);
+  assert.deepEqual(leads(), [{ lead: ["sk-", ""] }]);
+});
+
 test("the demo has no keys and so no button for them", async () => {
   assert.equal((await openPage(true)).$("beware-key").hidden, true);
 });

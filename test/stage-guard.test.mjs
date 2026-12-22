@@ -155,6 +155,51 @@ test("a letter before it hides no key, whichever letters and digits the key has"
   }
 });
 
+// Whoever clicks into a box and types at once is faster than the browser, and the first letters still go to the main page.
+test("a key is stopped although its first letters went to the main page, whichever message comes first", () => {
+  for (const [key, starts] of [[HEX, ["s", "sk", "sk-"]], [OLD, ["A", "AI", "AIz", "AIza"]], [NEW, ["A", "AQ", "AQ."]]]) for (const lead of starts) for (const late of [0, 1, 5]) for (const lost of lead === starts.at(-1) ? [0, 3] : [0]) {
+    const t = trap(), rest = key.slice(lead.length + lost);
+    t.visitor.type(t.boxes[3], "wasd"); // A game, some time before.
+    t.visitor.enters();
+    t.visitor.type(t.boxes[0], rest.slice(0, late));
+    t.visitor.shellSays({ lead: lead === starts.at(-1) ? [lead, ""] : [starts.at(-1), lead] }); // The key was tried a moment ago, too.
+    t.visitor.type(t.boxes[0], rest.slice(late));
+    assert.deepEqual([lead, late, lost, t.told, t.boxes[0].typed], [lead, late, lost, [{ secret: true }], ""]);
+    assert.ok(t.got(key) < 20, `${lead}: ${t.got(key)}`);
+  }
+});
+
+test("no piece hears which letters went to the main page, and only the main page can tell", () => {
+  const t = trap(), heard = [];
+  t.win.addEventListener("message", (e) => { heard.push(e.data); });
+  t.visitor.shellSays({ lead: ["sk-", ""] });
+  assert.deepEqual(heard, []);
+  t.visitor.shellSays({ go: "x" });
+  assert.deepEqual(heard, [{ go: "x" }]);
+  const other = trap();
+  other.visitor.enters();
+  other.visitor.shellSays({ lead: ["", "s"] });
+  other.visitor.shellSays({ lead: ["", ""] }, { source: {} });
+  other.visitor.type(other.boxes[0], HEX.slice(1));
+  assert.equal(other.told.length, 1, "a piece cannot take the word back");
+});
+
+test("letters on the main page make no key of what is typed or played on the stage", () => {
+  for (const lead of ["", "s", "sk", "sk-", "A", "AI", "AQ."]) for (const text of ["hello from Bob, 2026!", "task-force sk-learn, disk-encryption2024", "wasdwasd wwaadd 1 2 3 wasd", "k-pop 2026 and k-means", "ki 2026", "-1", "Quite 2026", "wwwwaaaassssdddd"]) {
+    const t = trap();
+    t.visitor.enters();
+    t.visitor.shellSays({ lead: [lead, lead] });
+    t.visitor.type(t.boxes[0], text);
+    assert.deepEqual([lead, t.boxes[0].typed, t.told], [lead, text, []]);
+  }
+  const later = trap(); // What was typed before the keyboard left does not follow on the letters of the main page.
+  later.visitor.shellSays({ lead: ["sk-", ""] });
+  later.visitor.enters();
+  later.visitor.shellSays({ lead: ["", ""] });
+  later.visitor.type(later.boxes[3], "adad1212adad1212");
+  assert.deepEqual(later.told, []);
+});
+
 // Written down so that nobody takes the guard for more than it is.
 test("KNOWN LIMIT: the end of a key without its beginning looks like any other text", () => {
   const t = trap();
