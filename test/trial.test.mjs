@@ -59,6 +59,22 @@ test("in the eval every part has a process of its own, without environment, and 
   assert.equal(await partApart({ kind: "look", html: "<b>no canvas</b>" }), null, "without a DOM nothing can be said of it");
 });
 
+test("a new version takes over from the old one in the same trial, and what it throws or loses then is seen", async () => {
+  const kept = (state, more = "") => `<canvas></canvas><script>const g = root.querySelector("canvas").getContext("2d"); const it = keep("it", () => (${state})); ${more}
+(function f() { it.x += it.speed; g.fillRect(it.x, 0, 9, 9); requestAnimationFrame(f); })();</script>`;
+  const orders = [], part = (...order) => { orders.push(order); return playPart(...order); };
+  const was = kept("{ x: 40, speed: 1 }"), worse = async (html) => (await tryPiece({ html, check: "", was }, part)).worse.join();
+  assert.equal(await worse(kept("{ x: 40, speed: 3, lives: 3 }")), "");
+  assert.equal(orders.length, 2, "no part more than without it");
+  const plain = await playPart("look", was), both = await playPart("look", was, undefined, kept("{ x: 40, speed: 3 }", "if (it.x < 150) throw new Error('it is at ' + it.x);"));
+  assert.deepEqual(both, { ...plain, taken: { errors: [], lost: [] } });
+  assert.match(await worse(kept("{ x: 40, speed: 1 }", "it.x = 40;")), /^keep\("it"\) is put back to its first values/);
+  assert.match(await worse(was.replace('keep("it"', 'keep("state"')), /^keep\("it"\) has another name now/);
+  assert.match(await worse(kept("{ x: 40, speed: 1 }", "if (it.x > 100) nope();")), /when it takes over from the version before it throws ReferenceError: nope/);
+  assert.match(await worse(kept("{ x: 40, speed: 1 }", "it.el = new Map();")), /it throws TypeError: keep\("it"\)\.el is /);
+  assert.equal(await worse(kept("{ x: 40, speed: 1 }").replace('keep("it", () => (', "((").replace("}));", "}));")), "", "one that keeps nothing is not made to take over");
+});
+
 test("the shared data of a trial begins empty and stays in it", async () => {
   const shared = createTrialShared(), heard = [];
   shared.on("n", (v) => heard.push(v));

@@ -28,6 +28,9 @@ export class Node extends El {
   }
   getAttributeNode(name) { const node = { name, value: this.getAttribute(name), cloneNode: () => node }; return node; }
   setAttributeNode({ name, value }) { this.setAttribute(name, value); }
+  get activeElement() { const el = El.focused; return el?.isConnected && el.getRootNode() === this ? el : null; } // of a shadow root
+  setSelectionRange(from, to, way) { Object.assign(this, { selectionStart: from, selectionEnd: to, selectionDirection: way }); }
+  scrollTo({ top, left }) { Object.assign(this, { scrollTop: top, scrollLeft: left }); }
   getBoundingClientRect() { return this.rect ?? super.getBoundingClientRect(); }
   get isConnected() { return this.getRootNode().tagName === "html" || Boolean(this.getRootNode().host?.isConnected); }
   cloneNode(deep) {
@@ -75,7 +78,7 @@ export const parse = (html, nodeFor) => {
 
 // `globals` are added to the window. `heard` holds every message from the stage except heartbeats.
 export async function openStage(globals = {}) {
-  const heard = [], ears = [], frames = [];
+  const heard = [], ears = [], frames = [], composing = {}; // The last has the stage's own listeners, because no event made here counts as trusted.
   const listeners = new EventTarget();
   const shell = { postMessage: (m) => { if (!m.beat) heard.push(m); } };
   const html = new Node("html"), body = new Node("body");
@@ -86,13 +89,13 @@ export async function openStage(globals = {}) {
   const nodeFor = (tag) => (tag === "canvas" ? new Canvas(tag) : new Node(tag));
   const document = Object.assign(new EventTarget(), {
     documentElement: html, body, createElement: (tag) => nodeFor(tag), createElementNS: (_, tag) => nodeFor(tag),
-    getElementById: () => null, createTextNode: (text) => new Text(text),
+    getElementById: () => null, getSelection: () => null, createTextNode: (text) => new Text(text),
   });
   const names = {
-    document, parent: shell, innerWidth: 1000, innerHeight: 500, DOMParser: class { parseFromString(text) { return parse(text, nodeFor); } },
+    Math, Date, document, parent: shell, innerWidth: 1000, innerHeight: 500, DOMParser: class { parseFromString(text) { return parse(text, nodeFor); } },
     matchMedia: () => ({ matches: false }), setInterval: (fn, ms) => { const id = setInterval(fn, ms); id.unref(); return id; }, clearInterval, setTimeout, clearTimeout, performance,
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: (n) => { frames[n - 1] = null; },
-    addEventListener: (type, fn, o) => (type === "message" ? ears.push(fn) : listeners.addEventListener(type, fn, o)), removeEventListener() {},
+    addEventListener: (type, fn, o) => (type === "message" ? ears.push(fn) : /^composition/.test(type) ? composing[type] = fn : listeners.addEventListener(type, fn, o)), removeEventListener() {},
     navigator: { userActivation: { isActive: true } }, HTMLCanvasElement: Canvas, URL, Blob, OffscreenCanvas: class { getContext() {} }, ...globals,
   };
   names.window = names;
@@ -116,7 +119,7 @@ export async function openStage(globals = {}) {
   const isWreck = (el) => el.classList.contains("wreck");
   const outers = () => [...body.children[0].children].filter((el) => !isWreck(el));
   const wrecks = () => [...body.children[0].children].filter(isWreck);
-  return { realContext, heard, send, sheet, letRun, outers, wrecks, document, names, listeners, async frame() { const now = frames.splice(0); for (const fn of now) fn?.(performance.now()); await tick(); } };
+  return { realContext, composing, heard, send, sheet, letRun, outers, wrecks, document, names, listeners, async frame() { const now = frames.splice(0); for (const fn of now) fn?.(performance.now()); await tick(); } };
 }
 let jobs = 0;
 export const piece = (name, html, more) => ({ page: "home", name, box: [0, 0, 50, 50], html, rev: ++jobs, jobId: `job-${name}`, run: more?.jobId ?? `job-${name}`, ...more });

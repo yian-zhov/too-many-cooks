@@ -149,6 +149,7 @@ test("beyond the limit the oldest 3D piece becomes a picture and starts again wh
   await stage.send(stage.sheet({ pieces: cubes.slice(0, 6) }));
   await stage.letRun();
   assert.deepEqual(said.splice(0), [0]);
+  await stage.frame();
   assert.deepEqual(names(stage), cubes.slice(0, 6).map((p) => p.name), "in its old place");
 });
 
@@ -197,22 +198,24 @@ test("in a comparison the effects of the bigger side are shown, and those of a d
 
 test("a new version smashes the old one, whose code has stopped and is not in the pieces", async () => {
   const timers = [];
-  const stage = await openStage({ setTimeout: (fn) => timers.push(fn) });
+  const stage = await openStage({ setTimeout: (fn) => timers.push(fn), clearTimeout: (id) => { timers[id - 1] = () => {}; } });
   const old = piece("cat", `<b></b><canvas></canvas><iframe></iframe><script>said.push("old"); (function f() { said.push("old frame"); requestAnimationFrame(f); })();</script>`);
   const young = piece("cat", `<i></i><script>said.push("young")</script>`);
   await stage.send(stage.sheet({ pieces: [old] }));
   await stage.letRun();
   assert.deepEqual(said.splice(0), ["old", "old frame"]);
   await stage.send(stage.sheet({ pieces: [young] }));
+  assert.equal(stage.wrecks().length, 0, "the old one stays until the new one can be seen");
+  await stage.frame();
+  assert.deepEqual(await stage.letRun(), ["job-cat", "job-cat"]);
+  assert.deepEqual(said.splice(0), ["young"]);
+  await stage.frame();
   const [wreck, ...more] = stage.wrecks();
   assert.equal(more.length, 0);
   assert.equal(wreck.inert, true);
   assert.ok(wreck.children.length > 1, "several shards");
   const copies = [...wreck.children].map((shard) => [...shard.children[0].shadowRoot.children].map((el) => el.tagName));
   assert.ok(copies.every((tags) => tags.join() === "b,canvas"), "what could run or load something is left out");
-  await stage.frame();
-  await stage.letRun();
-  assert.deepEqual(said.splice(0), ["young"]);
   assert.deepEqual(names(stage), ["cat"]);
   timers.forEach((fn) => fn());
   assert.equal(stage.wrecks().length, 0);

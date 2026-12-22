@@ -1,7 +1,10 @@
 // The shared data of pieces that have left their page, kept for when one comes back: pure state, no I/O.
 // A lot is { id, jobs, entries }: the piece, the job ids of the versions it had while the data was its own, and the data
 // as [key, JSON text]. A lot without data counts too: that version comes back to nothing, and not to the data of another.
+import { HOME } from "../public/place.js";
+
 export const MOST_SEALED = 2 * 1024 * 1024; // bytes, for the whole site
+const HOME_SHARE = MOST_SEALED / 2; // what home has for certain, however much the other pages seal
 
 const sizeOf = ({ id, jobs, entries }) => [id, ...jobs, ...entries.flat()].reduce((sum, text) => sum + Buffer.byteLength(text), 0);
 
@@ -12,11 +15,20 @@ export function createSealed(saved) {
     const size = sizeOf(lot);
     lots = [...lots, { lot, size }];
     total += size;
-    const over = total - MOST_SEALED;
-    let first = 0;
-    for (let freed = 0; freed < over; first++) freed += lots[first].size;
-    total -= lots.slice(0, first).reduce((sum, { size }) => sum + size, 0);
-    lots = lots.slice(first);
+    while (total > MOST_SEALED) drop(lots.find((one) => pageOf(one) === fullest()));
+  }
+
+  const pageOf = ({ lot }) => lot.id.slice(0, lot.id.indexOf("/"));
+  function drop(one) {
+    lots = lots.filter((other) => other !== one);
+    total -= one.size;
+  }
+  // The page that has to give up its oldest lot: the one with the most, so nobody pushes out what belongs to others.
+  function fullest() {
+    const sizes = new Map();
+    for (const one of lots) sizes.set(pageOf(one), (sizes.get(pageOf(one)) ?? 0) + one.size);
+    if (sizes.get(HOME) > HOME_SHARE) return HOME;
+    return [...sizes].filter(([page]) => page !== HOME).toSorted(([, a], [, b]) => b - a)[0][0];
   }
 
   // The newest lot of the piece from the time it had this version, or undefined.
@@ -26,8 +38,7 @@ export function createSealed(saved) {
   function take(id, job, down) {
     const found = find(id, job, (lot) => !lot.jobs.some((one) => down.has(one)));
     if (!found) return;
-    lots = lots.filter((one) => one !== found);
-    total -= found.size;
+    drop(found);
     return found.lot;
   }
 

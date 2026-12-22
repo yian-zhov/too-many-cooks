@@ -1,6 +1,7 @@
 // The four suites in one shape: { id, start, steps: [{ prompt } or { again: true }], ...what the judge needs }.
 import { createWorld } from "../server/world.mjs";
 import { CASES } from "./eval-cases.mjs";
+import { KEEP_CASES } from "./eval-keep-cases.mjs";
 import { eventsOf, SOMEONE } from "./eval-scenes.mjs";
 import { STICKER_CASES } from "./eval-sticker-cases.mjs";
 import { TRIAGE_CASES } from "./eval-triage-cases.mjs";
@@ -10,7 +11,7 @@ const startOf = (pieces) => Object.values(pieces).map(({ name, box, html }) => (
 
 export const SUITES = {
   triage: TRIAGE_CASES.map((c) => ({ ...c, steps: [{ prompt: c.prompt }] })),
-  edit: TURN_CASES,
+  edit: [...TURN_CASES, ...KEEP_CASES],
   sticker: STICKER_CASES,
   new: CASES.map((c) => ({ ...c, start: startOf(c.pieces), steps: [{ prompt: c.prompt }] })),
 };

@@ -3,6 +3,7 @@
 import { AsyncFunction } from "../public/piece-scope.js";
 import { createClock } from "../public/trial-clock.js";
 import { look, runCheck } from "../public/trial-play.js";
+import { createKeep } from "../public/stage-keep.js";
 import { createTrialShared } from "../public/trial-shared.js";
 import { browserScripts } from "../server/sandbox/extract.mjs";
 
@@ -33,10 +34,12 @@ class PretendEvent {
 const EVENTS = Object.fromEntries(["Event", "CustomEvent", "UIEvent", "MouseEvent", "PointerEvent", "WheelEvent", "TouchEvent", "KeyboardEvent"].map((name) => [name, PretendEvent]));
 
 // A piece that is not running yet, with everything a script may ask of a browser. `errors` is what its timers threw.
-// `record` notes what is drawn, which takes time.
-function prepare(record) {
+// `record` notes what is drawn, which takes time. `old` is the version it takes over from: { clock, kept }.
+function prepare(record, old = null) {
   const errors = [], found = new Map(); // selector -> the one element that stands for it
-  const clock = createClock({ onError: (e) => errors.push(e) });
+  const broke = (e) => errors.push(e), clock = old?.clock ?? createClock({ onError: broke });
+  clock.pass(broke);
+  const keeper = createKeep({ dice: clock.dice, before: () => old?.kept ?? new Map() });
   let print = 0, strokes = 0;
   let ears = []; // { it, type, fn, once }
 
@@ -100,7 +103,7 @@ function prepare(record) {
   const names = {
     ...clock.names, Math: Object.create(Math, { random: { value: clock.random } }), use: async () => plain({}), go() {},
     root, document, performance: { now: clock.now },
-    shared: createTrialShared(), localStorage: plain({ getItem: () => null }),
+    shared: createTrialShared(), keep: keeper.keep, localStorage: plain({ getItem: () => null }),
     innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1, Audio: function Audio() { return plain({}); }, AudioContext: function AudioContext() { return plain({}); },
     ...EVENTS, Image, Path2D: function Path2D() { return plain({}); },
     ResizeObserver: observer({ contentRect: SIZE, contentBoxSize: [{ inlineSize: SIZE.width, blockSize: SIZE.height }] }),
@@ -117,7 +120,7 @@ function prepare(record) {
     for (const it of new Set([...ears.filter((one) => one.type === type).map((one) => one.it), ...found.values(), ...above])) tell(it, e);
   };
   const step = () => { print = 0; clock.step(); }; // So that the print is of one frame, and a still picture keeps its own.
-  return { names, step, errors, press: press("keydown"), release: press("keyup"), picture: () => ({ print, blank: strokes === 0 }) };
+  return { names, step, errors, clock, leave: keeper.leave, press: press("keydown"), release: press("keyup"), picture: () => ({ print, blank: strokes === 0 }) };
 }
 
 // In a block of its own, as on the stage, so that a script may declare a name it was given.
@@ -142,12 +145,16 @@ async function open(html) {
 
 // One part of a trial, as public/trial.html does it in a browser. There is no layout and no DOM here, so a piece without a canvas,
 // a check that clicks, or a piece that asks for a library, which would need the real things, cannot be tried: null.
-export async function playPart(kind, html, check) {
+export async function playPart(kind, html, check, next) {
   if (!/<canvas|createElement\(["'`]canvas/.test(html) || /trial\.click/.test(check ?? "")) return null;
-  const { names, step, errors, press, release, picture } = prepare(true), code = codeOf(html);
   let library = false;
   const use = () => { library = true; return new Promise(() => {}); }; // The script goes no further, so nothing made up is played.
-  const env = { AsyncFunction, step, idle: async () => {}, breathe: async () => {}, errors, press, release, picture, run: (more, hook) => start({ ...names, use }, ["trialHook", hook], code, more) };
+  function open(text, following, old) {
+    const { names, clock, ...rest } = prepare(true, old), code = codeOf(text);
+    const run = (more, hook) => start({ ...names, use }, ["trialHook", hook], code, more);
+    return { code, env: { ...rest, AsyncFunction, idle: async () => {}, breathe: async () => {}, run, follow: following && ((kept) => open(following, undefined, { clock, kept })) } };
+  }
+  const { env, code } = open(html, next);
   const told = await (kind === "check" ? runCheck(env, code, check) : look(env, code));
   return library ? null : told;
 }
@@ -210,6 +217,25 @@ async function runner(html, style) {
     last = x;
   }
   return { far: far - start, back };
+}
+
+// One version plays for two seconds with "right" held down, then the next one takes over, as on the stage. What was kept before and
+// at the end of the new script, and what the new one threw: { left, got, errors } or { error }.
+export async function relay(was, is) {
+  const run = ({ names }, html) => start(names, ["none", null], codeOf(html), "");
+  try {
+    const old = prepare(false);
+    await run(old, was);
+    old.press("ArrowRight");
+    for (let i = 0; i < 120; i++) old.step();
+    const { kept: left } = old.leave(true), next = prepare(false, { clock: old.clock, kept: left });
+    await run(next, is);
+    const { kept: got } = next.leave(true);
+    for (let i = 0; i < 60; i++) next.step();
+    return { left, got, errors: [...next.errors, ...next.leave(true).errors].map((e) => `${e?.name}: ${e?.message}`.slice(0, 200)) };
+  } catch (e) {
+    return { error: `${e.name}: ${e.message}`.slice(0, 200) };
+  }
 }
 
 const STYLES = [0, 24, 40, 55, 75];

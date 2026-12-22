@@ -80,7 +80,7 @@ export function createScope(win, { resume = (fn) => fn(), made = () => {} } = {}
 }
 
 // Everything a piece's script is given, by name. This is the only list. Only the effects get `page` and `pieces`.
-export const given = (scope, { root, shared, use, go, page, pieces }) => ({ ...scope.names, root, shared, use, go, page, pieces });
+export const given = (scope, { root, shared, keep, use, go, page, pieces }) => ({ ...scope.names, root, shared, keep, use, go, page, pieces });
 
 export const AsyncFunction = (async () => {}).constructor;
 

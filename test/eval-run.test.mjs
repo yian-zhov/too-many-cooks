@@ -67,9 +67,9 @@ test("a story goes on from its own last answer, and thinking again tells the mod
 
 test("at the cap nothing more starts, and every run asked for still has a record", async (t) => {
   const { records, spent } = await run(t, { plan: () => plan(), write: () => delta("{}\n<b>x</b>") }, { suite: "new", capUsd: 0.03, concurrency: 1 });
-  assert.equal(records.length, 28);
+  assert.equal(records.length, 29);
   const ran = records.filter((r) => !r.stopped);
-  assert.ok(ran.length > 0 && ran.length < 28, `${ran.length}`);
+  assert.ok(ran.length > 0 && ran.length < 29, `${ran.length}`);
   assert.ok(records.slice(ran.length).every((r) => r.stopped === "cap"));
   assert.ok(spent <= 0.03);
 });
@@ -86,8 +86,8 @@ test("what a provider refuses is free, and the reason is kept", async (t) => {
   assert.deepEqual([r.steps[0].stage, r.steps[0].why, r.steps[0].calls[0].error.kind, r.stopped, spent], ["failed", "model-balance", "balance", null, 0]);
 });
 
-test("the 28 old cases are still there and are judged by action and target", () => {
-  assert.equal(new Set(CASES.map((c) => c.id)).size, 28);
+test("the 29 cases are there and are judged by action and target", () => {
+  assert.equal(new Set(CASES.map((c) => c.id)).size, 29);
   assert.ok(CASES.every((c) => c.prompt.length <= 280));
   const by = (id, p, patch) => matches(CASES.find((c) => c.id === id), p && { page: "home", ...p }, patch);
   const put = { action: "put", target: "x" };
@@ -99,7 +99,7 @@ test("the 28 old cases are still there and are judged by action and target", () 
   assert.equal(by("3d-donut-zh", put, { html: "<canvas>" }), false);
   assert.equal(by("timed-crown-en", put, { html: "x", code: "every(100, f)" }), true);
   assert.equal(by("timed-crown-en", put, { html: "x", code: "" }), false);
-  assert.deepEqual(Object.fromEntries(Object.entries(SUITES).map(([name, s]) => [name, s.length])), { triage: 49, edit: 10, sticker: 10, new: 28 });
+  assert.deepEqual(Object.fromEntries(Object.entries(SUITES).map(([name, s]) => [name, s.length])), { triage: 49, edit: 14, sticker: 10, new: 29 });
 });
 
 test("models are picked by id, or the default of every provider with a key; bad input is refused without being quoted", async () => {

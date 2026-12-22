@@ -1,16 +1,18 @@
 // The page the visitor is on, as the server tells it: one stream for each page. While the next page is on its way,
-// `shown` is still the last one, with its own data.
+// `shown` is still the last one, with its own data. Every connection starts with everything there is on the page, so after one that was
+// cut off nothing of it is needed: what the server says now holds.
 import { createIncoming } from "./incoming.js";
-import { applyFrame } from "./shared-hub.js";
+import { applyFrame, difference } from "./shared-hub.js";
+import { createStream } from "./stream.js";
 
-export function createSite({ open, onState, onMine, onShared, onReactions, onStickers }) {
-  let source = null, page = null;
+export function createSite({ open, onState, onMine, onShared, onReactions, onStickers, onCut }) {
+  let page = null, newest = 0; // the last change that was told
   let shown = { page: null, pieces: [], rooms: new Map(), state: { duels: [], previews: [], pages: [] } };
 
-  function visit(name) {
-    source?.close();
-    page = name;
-    source = open(name);
+  const stream = createStream({ open: connect, onCut });
+
+  function connect() {
+    const name = page, source = open(name);
     let rooms = new Map(), arrived = false;
     const read = createIncoming();
     source.addEventListener("shared", ({ data }) => {
@@ -24,12 +26,21 @@ export function createSite({ open, onState, onMine, onShared, onReactions, onSti
     source.addEventListener("react", ({ data }) => { if (arrived) onReactions(JSON.parse(data)); });
     source.addEventListener("stickers", ({ data }) => onStickers(JSON.parse(data)));
     source.onmessage = ({ data }) => {
-      const state = read(JSON.parse(data));
+      const all = read(JSON.parse(data)), news = all.news?.filter(({ rev }) => rev > newest); // A new connection repeats the last ones.
+      const state = news ? { ...all, news } : all;
+      newest = news?.at(-1)?.rev ?? newest;
+      const first = !arrived, again = first && shown.page === name ? difference(shown.rooms, rooms) : null;
       shown = { page: name, pieces: state.pieces, rooms, state };
-      const first = !arrived;
       arrived = true;
+      stream.works();
+      if (again) onShared(again); // As always, the data comes before the page.
       onState(state, first);
     };
+    return source;
+  }
+  function visit(name) {
+    page = name;
+    stream.start();
   }
 
   return { visit, get page() { return page; }, get shown() { return shown; } };

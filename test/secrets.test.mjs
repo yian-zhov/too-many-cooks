@@ -276,3 +276,47 @@ test("the demo cook answers only when the server was started for it, and then ne
   seen.close();
   await server.stop();
 });
+
+test("a key counts the pages of whoever changes browsers, and neither it nor its mark is found anywhere", { timeout: 40_000 }, async (t) => {
+  const steps = [];
+  const { baseUrl } = await fakeModel(t, (res, { body }) => {
+    const step = stepOf(body), prompt = promptOf(body);
+    steps.push(step);
+    res.end((step === "plan" ? plan({ target: "cat", ...(prompt.startsWith("to ") && { page: prompt.slice(3) }) }) : delta(`{}\n<b>${prompt}</b>`)) + ending({ prompt_tokens: 1, total_tokens: 2 }));
+  });
+  const dir = await mkdtemp(join(tmpdir(), "cooks-")), apart = await mkdtemp(join(tmpdir(), "marks-")), KEY_MARKS = join(apart, "marks");
+  t.after(() => Promise.all([dir, apart].map((one) => rm(one, { recursive: true }))));
+  const server = await start(t, dir, { FAKE_MODEL: baseUrl, KEY_MARKS }), bob = watch(t, BOB), replies = [];
+  const ask = async (me, prompt, page, apiKey = KEY) => { const res = await post(me, "/prompt", { prompt, page, ...ORDER, apiKey }), text = await res.text(); replies.push(text); return [res.status, JSON.parse(text).error]; };
+  const history = async () => (await fetch(`${site.base}/history`)).text();
+  const rows = async (n) => { let all = []; for (let i = 0; i < 500 && all.length < n; i++) { all = JSON.parse(await history()); await new Promise((r) => { setTimeout(r, 10); }); } assert.equal(all.length, n); };
+
+  for (let i = 0; i < 3; i++) { assert.deepEqual(await ask(`${ANN}-${i}`, `page ${i}`, `p${i}`), [202, undefined]); await rows(i + 1); }
+  steps.length = 0;
+  assert.deepEqual(await ask(`${ANN}-new`, "one more", "p3"), [409, "own-pages"]);
+  assert.equal(steps.length, 0, "refused before anything is paid for");
+  assert.deepEqual(await ask(`${ANN}-new`, "to p3", "home"), [202, undefined]);
+  await until(() => bob.failed.has("to p3"), "the plan's page is refused");
+  assert.deepEqual([bob.failed.get("to p3"), steps.join()], ["own-pages", "plan"]);
+
+  // A version can be brought back without a key, and that opens no page either.
+  assert.deepEqual(await ask(`${ANN}-0`, "at home", "home"), [202, undefined]);
+  await rows(4);
+  const back = await post(`${ANN}-0`, "/restore", { rev: 4, page: "p3" });
+  assert.deepEqual([back.status, await back.json()], [409, { error: "own-pages" }]);
+  assert.deepEqual(await ask(BOB, "a guest", "p0", BAD_KEY), [202, undefined]);
+  await rows(5);
+  assert.equal((await post(`${ANN}-0`, "/restore", { rev: 4, page: "p3" })).status, 200, "somebody else has joined in on one");
+
+  const all = await history();
+  bob.close();
+  await server.stop();
+  const marks = [...new Set((await readFile(KEY_MARKS, "utf8")).trim().split("\n"))];
+  assert.equal(marks.length, 2, "one for each key");
+  const files = await Promise.all((await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")));
+  const places = { broadcasts: bob.raw, history: all, files: files.join(), output: server.out, replies: replies.join() };
+  for (const [place, text] of Object.entries(places)) {
+    assert.ok(text.length > 10, place);
+    for (const secret of ["MARKED", ANN, BOB, ...marks]) assert.equal(text.includes(secret), false, `${secret} in ${place}`);
+  }
+});

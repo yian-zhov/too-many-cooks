@@ -1,0 +1,107 @@
+// How many prompts one person may have in line and on the stove, in the kitchen and over HTTP.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { TABLES } from "../server/language.mjs";
+import { createKitchen } from "../server/kitchen.mjs";
+import { createWorld } from "../server/world.mjs";
+import { delta, ending, fakeModel, plan, planText, promptOf, stepOf } from "./fake-model.mjs";
+import { createSite, until } from "./site.mjs";
+
+const MOST = 10, NO = "own-prompts";
+const done = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await sleep(5); assert.ok(ok(), "timed out"); };
+
+// Every prompt waits in its first call until the test lets it go: open(prompt) or, for one that fails, open(prompt, error).
+function setup(burners = 3) {
+  const world = createWorld(), k = createKitchen({ world, burners }), gates = new Map();
+  const gate = (prompt) => { if (!gates.has(prompt)) gates.set(prompt, Promise.withResolvers()); return gates.get(prompt); };
+  const cook = {
+    async triage({ prompt }) { const wrong = await gate(prompt).promise; if (wrong) throw new Error(wrong); return planText({ target: "cat" }); },
+    async* write() { yield "{}\nx"; },
+  };
+  const ask = (author, prompt, key = null) => k.submit(prompt, author, cook, "home", null, key);
+  const fill = (author, count = MOST, key = null) => Array.from({ length: count }, (_, i) => ask(author, `${author}${i}`, key));
+  return { world, k, cook, ask, fill, open: (prompt, wrong) => gate(prompt).resolve(wrong), stage: (id) => k.jobs.find((j) => j.id === id)?.stage };
+}
+
+test("an eleventh prompt is refused, whether the others wait or cook, and nobody else is", () => {
+  const { k, ask, fill } = setup();
+  assert.equal(new Set(fill("ann")).size, MOST);
+  assert.equal(k.jobs.filter((j) => j.stage === "queued").length, MOST - 3);
+  assert.equal(ask("ann", "more"), NO);
+  assert.equal(k.jobs.length, MOST, "it leaves nothing behind");
+  assert.notEqual(ask("bob", "b"), NO);
+});
+
+test("a place is free the moment a prompt lands, fails or is taken down", async () => {
+  const { k, ask, fill, open, stage } = setup();
+  const ids = fill("ann");
+  open("ann0");
+  await done(() => stage(ids[0]) === "live");
+  assert.notEqual(ask("ann", "after-live"), NO);
+  assert.equal(ask("ann", "more"), NO);
+  open("ann1", "boom");
+  await done(() => stage(ids[1]) === "failed");
+  assert.notEqual(ask("ann", "after-failed"), NO);
+  assert.equal(ask("ann", "more"), NO);
+  assert.equal(k.takedown(ids[9], { page: "home", author: "ann" }), true, "one in line");
+  assert.notEqual(ask("ann", "after-takedown"), NO);
+});
+
+test("another browser with the same key is the same person, and without a key only the browser counts", () => {
+  const { ask, fill } = setup();
+  fill("ann", 6, "K1"); fill("ann-2", 4, "K1");
+  assert.equal(ask("ann-3", "more", "K1"), NO);
+  assert.equal(ask("ann", "more", "K1"), NO);
+  assert.notEqual(ask("ann-3", "other", "K2"), NO);
+  assert.notEqual(ask("ann", "own", "K2"), NO, "six by the browser, not ten");
+  const demo = setup();
+  demo.fill("ann");
+  assert.notEqual(demo.ask("bob", "b"), NO);
+});
+
+test("thinking again counts like any other prompt", async () => {
+  const { k, cook, ask, fill, open, stage } = setup();
+  const id = ask("ann", "first");
+  open("first");
+  await done(() => stage(id) === "live");
+  fill("ann");
+  assert.equal(k.retry("ann", id, cook), NO);
+});
+
+test("the words name the real number, in every language", () => {
+  for (const [lang, words] of Object.entries(TABLES)) assert.ok(words["why-own-prompts"]?.includes(String(MOST)), lang);
+});
+
+test("over HTTP it is 429 own-prompts, for a prompt and for thinking again", { timeout: 60_000 }, async (t) => {
+  const waiting = [];
+  const { baseUrl } = await fakeModel(t, async (res, { body }) => {
+    if (promptOf(body).startsWith("slow") && stepOf(body) === "plan") await new Promise((go) => waiting.push(go));
+    res.end((stepOf(body) === "plan" ? plan({ target: "cat" }) : delta("{}\nx")) + ending({ prompt_tokens: 1, total_tokens: 2 }));
+  });
+  const site = createSite(), dir = await mkdtemp(join(tmpdir(), "cooks-"));
+  t.after(() => rm(dir, { recursive: true }));
+  const server = await site.start(t, dir, { FAKE_MODEL: baseUrl });
+  const ann = site.watch(t, "private-ann");
+  const ask = async (me, body, apiKey = "sk-ann-0123456789") => { const res = await site.post(me, "/prompt", { provider: "deepseek", model: "deepseek-flash", apiKey, ...body }); return [res.status, await res.json()]; };
+  const [status, { id }] = await ask("private-ann", { prompt: "quick" });
+  assert.equal(status, 202);
+  await until(() => ann.pieces.length === 1, "the first one is live");
+
+  for (let i = 0; i < MOST; i++) assert.equal((await ask("private-ann", { prompt: `slow ${i}` }))[0], 202);
+  const refused = [429, { error: NO }];
+  assert.deepEqual(await ask("private-ann", { prompt: "slow more" }), refused);
+  assert.deepEqual(await ask("private-ann", { again: id }), refused);
+  assert.deepEqual(await ask("private-ann-2", { prompt: "slow more" }), refused, "another browser with that key");
+  assert.equal((await ask("private-bob", { prompt: "slow bob" }, "sk-bob-0123456789"))[0], 202);
+
+  waiting.shift()();
+  await until(() => ann.jobs.some((j) => j.prompt === "slow 0" && j.stage === "live") || ann.stages.get("slow 0")?.includes("live"), "one is done");
+  assert.equal((await ask("private-ann", { prompt: "slow next" }))[0], 202);
+  waiting.forEach((go) => go());
+  ann.close();
+  await server.stop();
+});

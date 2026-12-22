@@ -13,4 +13,11 @@ export function loadSalt(file) {
   return salt;
 }
 
+// Turns an API key into a mark that tells whether two prompts were paid with the same one, and nothing else. The salt is made anew at every
+// start and kept nowhere, so a mark is worth nothing outside this process. Marks stay in memory: never in a file, the output or a broadcast.
+export function createKeyMark() {
+  const salt = randomBytes(SALT_BYTES);
+  return (apiKey) => createHmac("sha256", salt).update(apiKey).digest("base64url");
+}
+
 export const publicId = (salt, me) => createHmac("sha256", salt).update(me).digest("base64url").slice(0, 22);

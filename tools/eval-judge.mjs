@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { HOME, idOf } from "../public/place.js";
 import { matches } from "./eval-cases.mjs";
-import { isPlayed, judgeEdit } from "./eval-checks.mjs";
+import { isPlayed, isRelayed, judgeEdit } from "./eval-checks.mjs";
 import { caseOf, worldOf } from "./eval-suites.mjs";
 
 const PLAY_MS = 20_000; // A game of the player's takes about a second.
@@ -72,7 +72,8 @@ export async function judge(record, player) {
   const id = idOf(HOME, testCase.steps.at(-1).target), was = pieces[id], is = record.changed[id];
   const strays = Object.keys(record.changed).filter((other) => other !== id);
   const [before, after] = is && isPlayed(testCase.checks) ? await Promise.all([player(was.html), player(is.html)]) : [];
-  return judgeEdit({ checks: testCase.checks, was, is, before, after, strays });
+  const relay = is && isRelayed(testCase.checks) ? await player({ was: was.html, is: is.html }) : null;
+  return judgeEdit({ checks: testCase.checks, was, is, before, after, relay, strays });
 }
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);

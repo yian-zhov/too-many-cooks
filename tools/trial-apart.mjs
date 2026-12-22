@@ -37,6 +37,6 @@ export function createTrier({ most = 2, ms } = {}) {
     const { order, resolve } = line.shift();
     partApart(order, ms).then((r) => { running--; resolve(r); pump(); });
   };
-  const part = (kind, html, check) => new Promise((resolve) => { line.push({ order: { kind, html, check }, resolve }); pump(); });
+  const part = (kind, html, check, next) => new Promise((resolve) => { line.push({ order: { kind, html, check, next }, resolve }); pump(); });
   return (draft) => tryPiece(draft, part);
 }

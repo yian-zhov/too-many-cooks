@@ -266,6 +266,8 @@ function row(j) {
   return li;
 }
 
+const REFUSED = new Set(["own-pages", "pages-fast", "site-full", "server-full", "own-prompts"]); // See server/pages.mjs.
+
 const votes = createVotes({ $, t, cast: (page, side) => post("/vote", { page, side }) });
 
 // Puts one of my own versions back, or on `page`. Resolves to "ok" or the word for why not.
@@ -274,7 +276,7 @@ async function restore(rev, page) {
     const res = await post("/restore", { rev, page });
     if (res.ok) return "ok";
     const { error } = await res.json();
-    return error === "fast" ? "too-fast" : error;
+    return error === "fast" ? "too-fast" : REFUSED.has(error) ? `why-${error}` : error;
   } catch (e) {
     console.warn(e.message);
     return "retry";
@@ -288,7 +290,7 @@ async function askAgain(id) {
     const res = await post("/prompt", { again: id, ...order });
     const answer = await res.json();
     if (res.ok) { remember(answer.id); return "ok"; }
-    return { fast: "too-fast", gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? "retry";
+    return { fast: "too-fast", gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? (REFUSED.has(answer.error) ? `why-${answer.error}` : "retry");
   } catch (e) {
     console.warn(e.message);
     return "retry";
@@ -401,6 +403,7 @@ const site = createSite({
   // News for a page the stage does not show yet comes with that page.
   onReactions: reactions.show,
   onStickers: stickers.onNews,
+  onCut(is) { $("cut-off").hidden = !is; },
   onShared(news) { if (ready && stagePage === site.shown.page) tellStage({ shared: news }); },
 });
 
@@ -424,7 +427,7 @@ $("ask").onsubmit = async (e) => {
   }
   const back = giveBack(prompt);
   if (error === "key") return panel.open({ wait: back, word: "key-bad" });
-  setBurnt({ prompt, word: error === "full" ? "full" : "retry" });
+  setBurnt({ prompt, word: error === "full" ? "full" : REFUSED.has(error) ? `why-${error}` : "retry" });
 };
 
 $("replay").onclick = () => {

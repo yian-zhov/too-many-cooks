@@ -1,6 +1,6 @@
 // Data that pieces share between everyone's browsers: pure state, no I/O. Values are kept as JSON text.
 // A piece is named by its id, "page/name", and viewers get the data of the page they are on.
-import { idOf } from "../public/place.js";
+import { HOME, idOf } from "../public/place.js";
 import { createLimiter } from "./limiter.mjs";
 import { createSealed } from "./sealed.mjs";
 import { applyDown } from "./takedown.mjs";
@@ -10,7 +10,9 @@ export const LIMITS = {
   value: 8 * 1024, // bytes of JSON, like every size below
   keys: 200, // per piece
   piece: 64 * 1024,
-  total: 512 * 1024,
+  page: 96 * 1024, // a whole piece and a half, so the three pages one person may keep alone take half of what all pages have together
+  home: 192 * 1024, // for home, which has the most pieces and whose space no other page can take
+  total: 768 * 1024,
   items: 100, // in a list made with push
   message: 1024,
   messagesPerTick: 4096,
@@ -45,10 +47,15 @@ export function createShared({ now = Date.now, saved = NOTHING, down: downThen =
     if (json !== null && bytes(json) > LIMITS.value) return "value too big";
     if (!old && room.data.size >= LIMITS.keys) return "too many keys";
     if (grows > 0 && room.bytes + grows > LIMITS.piece) return "piece is full";
-    if (grows > 0 && total + grows > LIMITS.total) return "site is full";
+    if (grows > 0 && isOnFullPage(piece, grows)) return "page is full";
+    if (grows > 0 && !on(HOME)(piece) && total - sizeOn(HOME) + grows > LIMITS.total - LIMITS.home) return "site is full";
     put(piece, key, json);
     return true;
   }
+
+  const pageOfPiece = (piece) => piece.slice(0, piece.indexOf("/"));
+  const sizeOn = (page) => [...rooms].reduce((sum, [piece, room]) => (on(page)(piece) ? sum + room.bytes : sum), 0);
+  const isOnFullPage = (piece, grows, page = pageOfPiece(piece)) => sizeOn(page) + grows > (page === HOME ? LIMITS.home : LIMITS.page);
 
   const emptyRoom = () => ({ data: new Map(), bytes: 0, opened: version, gone: version });
   const sizeOf = (key, json) => (json === null ? 0 : bytes(key) + bytes(json));
@@ -182,7 +189,7 @@ export function createShared({ now = Date.now, saved = NOTHING, down: downThen =
 
   // Hands out the messages of this tick, as text for each page. Going over the budget is paid back in the next ticks.
   function takeMessages(budget = LIMITS.messagesPerTick) {
-    const byPage = Object.groupBy(messages, ({ piece }) => piece.slice(0, piece.indexOf("/")));
+    const byPage = Object.groupBy(messages, ({ piece }) => pageOfPiece(piece));
     messageBytes = Math.max(0, messageBytes - messageBudget);
     messageBudget = budget;
     messages = [];

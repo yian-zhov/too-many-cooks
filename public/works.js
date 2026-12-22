@@ -3,7 +3,7 @@
 import { nameOf } from "./place.js";
 import { sayName } from "./timeline.js";
 
-const AGAIN = new Set(["too-fast", "retry"]); // For any other answer the fresh list says what is so.
+const AGAIN = { has: (word) => word === "too-fast" || word === "retry" || Boolean(word?.startsWith("why-")) }; // For any other answer the fresh list says what is so.
 const make = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
 
 export function createWorks({ $, words, here, load, restore }) {

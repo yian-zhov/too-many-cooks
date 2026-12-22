@@ -14,6 +14,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
 .left{clip-path:polygon(0 0,calc(var(--split) + var(--lean)) 0,calc(var(--split) - var(--lean)) 100%,0 100%)}
 .right{clip-path:polygon(calc(var(--split) + var(--lean)) 0,100% 0,100% 100%,calc(var(--split) - var(--lean)) 100%)}
 .glint{position:absolute;overflow:hidden;pointer-events:none}
+/* A new version that is not ready to be seen. It has its size, and lies under the old one. */
+.coming{opacity:0!important;pointer-events:none}
 .hand{--lean:0%}
 .hand .inside{transition:none}
 @media (prefers-reduced-motion:no-preference){
@@ -47,6 +49,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   const mounted = new Map();
   const smash = createSmash({ later: setTimeout.bind(window) });
   const glint = createGlint({ later: setTimeout.bind(window) });
+  const dice = createDice(window);
+  const waitFor = createWait({ win: window, isHidden: () => document.hidden });
+  const isComposing = watchComposing(window, () => { for (const m of [...mounted.values()]) m.wait?.composed(); catchUp(); });
   const beat = setInterval.bind(window);
   beat(() => say({ beat: true }), 400);
 
@@ -98,19 +103,56 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     for (const [i, side] of ["left", "top", "width", "height"].entries()) style[side] = `${box[i]}%`;
   }
 
-  function mount(key, id, p, options, place = null) {
+  // `old` is the version it takes over from. That one stops first, so a piece never has two scripts at the shared data. Then it
+  // hands over what it kept, in its own turn, because reading that may run its code. Only then does the new script start.
+  function mount(key, id, p, options, old = null) {
+    old?.wait?.now();
     const outer = frameFor(p), el = document.createElement("div");
-    el.className = options.ghost ? "inside ghost" : options.still ? "inside" : options.slam ? "inside slam" : "inside new";
+    el.className = options.ghost ? "inside ghost" : options.still || old ? "inside" : "inside new";
     const root = el.attachShadow({ mode: "open" }), { code, nodes } = read(p.html);
     const source = sourceOf(root, p.html, nodes); // Before a script can change anything.
     root.append(...nodes);
     outer.append(el);
-    if (place) place.outer.replaceWith(outer); else world.append(outer);
-    const m = { key, id, p, outer, el, root, source, box: p.box, name: p.name, jobId: p.jobId, run: p.run, order: place?.order ?? ++count,
+    world.insertBefore(outer, old?.outer ?? null);
+    const m = { key, id, p, outer, el, root, source, box: p.box, name: p.name, jobId: p.jobId, run: p.run, order: old?.order ?? ++count,
       again: () => mount(key, m.id, m.p, { ...options, still: true }, m) };
     mounted.set(key, m);
-    start(m, options.ghost ? [] : code, { past: options.past, home: root });
+    const parts = { past: options.past, home: root }, codes = options.ghost ? [] : code;
+    if (!old) start(m, codes, parts);
+    else if (options.past || options.ghost) { old.outer.remove(); start(m, codes, parts); } // Always from the beginning.
+    else takeOver(m, old, codes, { ...parts, still: options.still });
     return m;
+  }
+  function takeOver(m, old, code, { still, ...parts }) {
+    const carry = createCarry(old.source, m.source);
+    let kept = new Map();
+    rest(old);
+    slots.leave(old);
+    m.outer.classList.add("coming");
+    turns.take(old, () => {
+      const left = old.keeper.leave(old.settled);
+      kept = left.kept;
+      for (const e of left.errors) broke(old, e);
+      carry.values();
+    });
+    m.old = old;
+    m.wait = waitFor({ isComposing: () => isComposing(old), after: catchUp, swap: () => change(m, carry, still) });
+    start(m, code, { ...parts, before: () => kept });
+    if (!code.length) turns.take(m, m.wait.ready); // After the turn of the old one.
+  }
+  // In one task, so no frame shows both or neither.
+  function change(m, carry, still) {
+    const { old } = m, seen = !still && !calm.matches && !document.hidden, broken = seen && !sameWork(old.source.html, m.source.html);
+    Object.assign(m, { old: null, wait: null });
+    carry.values();
+    m.outer.classList.remove("coming");
+    carry.scrolls([old.el, m.el]);
+    carry.media();
+    carry.attention(old.root)(); // The focus goes straight from the one to the other, so a keyboard on the screen stays.
+    const wrecks = broken ? smash.copy([old]) : [];
+    old.outer.remove();
+    if (broken) m.el.classList.add("slam"); else if (seen) glint(m, []);
+    smash.fly(wrecks, world);
   }
 
   // A new version that has the same script and the same elements: the piece goes on, and only what differs is changed.
@@ -132,6 +174,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   }
   // Whatever the effects did to .page and .piece goes with those elements: new ones take over what is inside.
   function takeOff() {
+    for (const m of mounted.values()) m.wait?.now(); // The old versions would go with the old page.
     effects.stop();
     slots.leave(effects);
     effects.el.remove();
@@ -154,9 +197,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     return own(changed.includes("effects") && split < 50 ? after : pieces);
   }
 
-  function start(m, code, { past, home, page, pieces }) {
+  function start(m, code, { past, home, page, pieces, before }) {
     const stops = [], { root } = m;
-    Object.assign(m, { on: true, settled: false, contexts: [], script: m.run, started: code.length ? ++starts : 0 }); // `script` is its name in every stack from now on.
+    Object.assign(m, { on: true, settled: false, contexts: [], keeper: createKeep({ dice, before }), script: m.run, started: code.length ? ++starts : 0 }); // `script` is its name in every stack from now on.
     owners.set(root, m);
     const resume = (task) => { if (m.on) turns.take(m, task); };
     const hand = hub.open(`${m.p.page}/${m.name}`, past);
@@ -170,13 +213,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     if (!code.length) return;
     const newCanvas = () => Object.assign(scope.names.document.createElement("canvas"), { style: "display:block" });
     const use = libraryFor(m, resume, { stops, root: home, newCanvas });
-    resume(() => run(m, code, given(scope, { root, shared: sharedByTurns(hand.shared, resume), use, go, page, pieces })));
+    resume(() => run(m, code, given(scope, { root, shared: sharedByTurns(hand.shared, resume), keep: m.keeper.keep, use, go, page, pieces })));
   }
   async function run(m, code, names) {
     for (const c of code) {
       try { await runIn(names, c, m.script); } catch (e) { broke(m, e); }
     }
     m.settled = true;
+    m.wait?.ready();
   }
   // The `use` of one piece. It answers in a turn of that piece, so what follows an await is never blamed on another.
   function libraryFor(m, resume, parts) {
@@ -192,13 +236,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     });
   }
 
-  // Out of WebGL slots: the piece stops, and its last picture stays.
-  function freeze(m) {
+  // The piece stops, and its last picture stays.
+  function rest(m) {
     for (const { canvas } of m.contexts) {
       const picture = pictureOf(canvas);
       if (canvas.isConnected) canvas.replaceWith(picture);
     }
     m.stop();
+  }
+  // Out of WebGL slots.
+  function freeze(m) {
+    rest(m);
     m.el.addEventListener("pointerdown", () => slots.wake(m), { once: true });
   }
   function revive(m) {
@@ -208,6 +256,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
 
   function unmount(m) {
     mounted.delete(m.key);
+    if (m.old) { m.wait.drop(); turns.drop(m.old); m.old.outer.remove(); }
     slots.leave(m);
     m.stop();
     m.outer.remove();
@@ -220,6 +269,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   }
 
   let sheet = null; // The last one shown.
+  let postponed = false; // A piece in it is still an older version, because it is being changed already or written in.
+  function catchUp() {
+    if (postponed && !held) show(sheet);
+  }
   function show(data) {
     const goesOn = sheet && !sheet.past && !data.past && sheet.page === data.page; // Not a jump in time or to another page.
     sheet = { ...data, enter: null, shared: null };
@@ -232,19 +285,24 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     const dress = effectsOf(data);
     // A replayed piece is another instance than the live one, because it must not touch the shared data.
     const instance = (p) => `${data.past ? "past" : "now"}:${p.rev}`;
+    const changing = [];
+    postponed = false;
     if (goesOn) for (const m of mounted.values()) {
       const [p] = want.get(m.key) ?? [];
       if (!p || m.key !== m.name || instance(p) === m.id) continue; // Not the drafts.
       const next = sourceOf(null, p.html, read(p.html).nodes);
       if (canGoOn(m.source, next)) goOn(m, instance(p), p, next);
+      else if (m.wait || isComposing(m)) postponed = true;
+      else changing.push([m, instance(p), p]);
     }
-    const leaving = [...mounted.values()].filter((m) => !want.has(m.key) || instance(want.get(m.key)[0]) !== m.id);
+    const leaving = [...mounted.values()].filter((m) => !want.has(m.key) || (instance(want.get(m.key)[0]) !== m.id && !(goesOn && m.key === m.name)));
     const smashed = goesOn && !calm.matches && !document.hidden ? leaving.filter((m) => m.key === m.name) : []; // Not the drafts.
     const wrecks = smash.copy(smashed);
     leaving.forEach(unmount);
     if (effects && (!dress || instance(dress) !== effects.id)) takeOff();
     if (data.shared) hub.take(data.shared); // Between the two pages, so neither sees the data of the other.
-    for (const [key, [p, ghost]] of want) if (!mounted.has(key)) mount(key, instance(p), p, { ghost, past: data.past, still: Boolean(data.enter), slam: smashed.some((m) => m.key === key) });
+    for (const [old, id, p] of changing) mount(old.key, id, p, { ghost: false, past: false, still: false }, old);
+    for (const [key, [p, ghost]] of want) if (!mounted.has(key)) mount(key, instance(p), p, { ghost, past: data.past, still: Boolean(data.enter) });
     if (dress && !effects) putOn(instance(dress), dress, data.past);
     slots.serve();
     smash.fly(wrecks, world);

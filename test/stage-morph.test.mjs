@@ -98,10 +98,11 @@ test("another script, a new or lost element or a handler starts the whole piece 
   const old = "<b>x</b><script>said.push('start')</script>";
   for (const next of [old.replace("start", "anew"), `<u></u>${old}`, old.replace("<b>x</b>", ""), old.replace("<b>x</b>", "<p>x</p>"), old.replace("<b>", `<b onclick="go()">`)]) {
     const it = await running(old);
-    assert.deepEqual(await it.change(next, { run: "two" }), ["two"], next);
+    assert.deepEqual(await it.change(next, { run: "two" }), ["one", "two"], next);
+    await it.stage.frame();
     assert.equal(it.same(), false);
-    assert.equal(it.stage.wrecks().length, 1);
-    assert.equal(glints(it.stage).length, 0);
+    assert.equal(it.stage.outers().length, 1);
+    assert.deepEqual([it.stage.wrecks().length, glints(it.stage).length], [0, 1], "most of it is still the same work");
   }
   said.length = 0;
 });

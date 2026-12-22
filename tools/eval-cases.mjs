@@ -57,6 +57,7 @@ export const CASES = [
   { id: "effects-drunk-zh", pieces: PAGE, prompt: "让页面上所有东西都像喝醉了一样摇晃", expect: { action: "put", target: "effects" } },
   { id: "effects-night-en", pieces: PAGE, prompt: "Make the whole page look like an old black-and-white film", expect: { action: "put", target: "effects" } },
   { id: "referee-guess-zh", pieces: PAGE, prompt: "做一个大家一起玩的猜数字游戏,服务器出题,谁都不能作弊,显示每个人的得分", expect: add, uses: /shared\.call/, serves: true },
+  { id: "keep-pomodoro-zh", pieces: PAGE, prompt: "做一个 25 分钟的番茄钟,可以暂停和继续", expect: add, uses: /\bkeep\(/ },
   { id: "timed-crown-en", pieces: PAGE, prompt: "Add a button everyone can mash. Every minute crown whoever pressed it most and start a new round, even when nobody is watching", expect: add, serves: true },
 ];
 

@@ -5,6 +5,7 @@
 import { HOME, idOf } from "../public/place.js";
 import { faultIn } from "./check-code.mjs";
 import { createLanding } from "./landing.mjs";
+import { isSame, MOST_PROMPTS, REFUSALS, refused } from "./pages.mjs";
 import { pastOf } from "./past.mjs";
 import { createAnswerReader } from "./patch.mjs";
 import { createRecent } from "./recent.mjs";
@@ -28,9 +29,9 @@ const MAX_FAILURES = 300;
 // Viewers get one of these codes. An error's own words may hold anything, so they stay in the server's log.
 export const MODEL_FAILURES = { key: "model-key", balance: "model-balance", rate: "model-rate", declined: "declined" };
 const ANSWER_FAILURES = { ...Object.fromEntries(["too much code", "no code", "no plan", "unknown action", "unknown kind", "bad request", "bad target", "bad page"].map((m) => [m, "bad-answer"])), "bad code": "code" };
-export const FAILURES = [...new Set(["timeout", "broken", ...Object.values(MODEL_FAILURES), ...Object.values(ANSWER_FAILURES)])];
+export const FAILURES = [...new Set(["timeout", "broken", ...Object.values(MODEL_FAILURES), ...Object.values(ANSWER_FAILURES), ...REFUSALS])];
 const lookup = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
-const codeOf = (err) => lookup(MODEL_FAILURES, err.kind) ?? lookup(ANSWER_FAILURES, err.message) ?? (err instanceof SyntaxError ? "bad-answer" : "broken");
+const codeOf = (err) => err.refusal ?? lookup(MODEL_FAILURES, err.kind) ?? lookup(ANSWER_FAILURES, err.message) ?? (err instanceof SyntaxError ? "bad-answer" : "broken");
 
 const DONE = new Set(["live", "lost", "gone", "failed"]);
 const STOPPED = { stage: "gone", html: "", tail: "" }; // Its code may be that of the thing that was taken down.
@@ -40,8 +41,8 @@ const STOPPED = { stage: "gone", html: "", tail: "" }; // Its code may be that o
 // A cook is { triage(order), write(order) }; see server/cook-model.mjs.
 export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faultsOf = () => [], tryOut = async () => null }) {
   const jobs = new Map();
-  // job id -> { cook, last, stop, uses }, until it is done. It never becomes part of the job, which others see: a cook holds its player's key.
-  // `last` is the answer that did not help, `stop` ends the work on it, `uses` are the jobs whose code the model gets to see.
+  // job id -> { cook, last, key, stop, uses }, until it is done. It never becomes part of the job, which others see: a cook holds its player's key.
+  // `key` is the mark of that key, see createKeyMark, `last` is the answer that did not help, `stop` ends the work on it, `uses` are the jobs whose code the model gets to see.
   const hidden = new Map();
   const recent = createRecent({ now });
   let seq = 0, failures = [];
@@ -55,22 +56,33 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
   const all = () => [...jobs.values()];
   const cooking = () => all().filter((j) => COOKING.has(j.stage));
 
+  // The prompts that are not done yet, without the one that asks.
+  const underWay = (asking) => all().filter((j) => j.id !== asking && hidden.has(j.id)).map((j) => ({ author: j.author, key: hidden.get(j.id).key, page: j.page }));
+  // Why this person may not open `page`, or null. Their prompts under way count.
+  const refusal = (person, page, asking) => world.refusal(person, page, underWay(asking));
+  function mayOpen(id, page) {
+    const no = refusal({ author: jobs.get(id).author, key: hidden.get(id).key }, page, id);
+    if (no) throw refused(no);
+  }
+
   // `page` is the one the player was looking at. `last` is an answer from recent.find that this prompt shall improve on.
-  function submit(prompt, author, cook, page = HOME, last = null) {
+  // Returns a job id, "own-prompts" if this person has too many under way, or null if the line is full.
+  function submit(prompt, author, cook, page = HOME, last = null, key = null) {
+    if (underWay().filter((one) => isSame(one, { author, key })).length >= MOST_PROMPTS) return "own-prompts";
     const queued = all().filter((j) => j.stage === "queued").length;
     if (queued >= MAX_QUEUE) return null;
     const id = `${now().toString(36)}-${++seq}`;
-    hidden.set(id, { cook, last, stop: new AbortController(), uses: last ? [last.jobId] : [] });
+    hidden.set(id, { cook, last, key, stop: new AbortController(), uses: last ? [last.jobId] : [] });
     jobs.set(id, { id, seq, prompt, author, stage: "queued", page, target: null, box: null, html: "", tail: "", chars: 0, redo: false, secs: 0, bill: null, again: false, tried: null, draft: null });
     pump();
     return id;
   }
 
-  // Asks once more for what an own recent answer did not do. Returns a job id, "gone", or null if the line is full.
-  function retry(author, jobId, cook) {
+  // Asks once more for what an own recent answer did not do. Returns "gone", or what submit() does.
+  function retry(author, jobId, cook, key = null) {
     const last = recent.find(author, jobId);
     if (!last || world.down.has(jobId) || !world.pieces[idOf(last.plan.page, last.plan.target)]) return "gone";
-    return submit(last.prompt, author, cook, last.plan.page, last);
+    return submit(last.prompt, author, cook, last.plan.page, last, key);
   }
 
   // Next prompt comes from whoever has the fewest on the stove, so one person cannot hog the line.
@@ -118,7 +130,9 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
       set(id, { stage: "writing", box: reader.box, html: reader.html, tail: reader.tail, chars });
     }
     try {
-      const patch = reader.finish(), error = await fault(patch);
+      const patch = reader.finish();
+      if (patch.code && !world.hasRoomForCode(patch.page)) throw refused("server-full"); // The model cannot put that right.
+      const error = await fault(patch);
       return error ? { error, answer: reader.raw } : { patch, answer: reader.raw, changes: reader.edited ? reader.raw : "" };
     } catch (err) {
       if (err.kind !== "mendable") throw err;
@@ -186,16 +200,18 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
 
   async function run(id) {
     const { prompt, author, page } = jobs.get(id);
-    const { pieces } = world, { last, stop } = hidden.get(id);
+    const { pieces } = world, { last, stop, key } = hidden.get(id);
     let limit, signal;
     const within = (ms) => { limit = AbortSignal.timeout(ms); signal = AbortSignal.any([limit, stop.signal]); return signal; };
     const pastFor = (target, { events } = world, failed = failures) => () => pastOf({ events, failures: failed, down: world.down, author, id: target });
     try {
+      mayOpen(id, page); // Things may have changed while it was in line, and nothing has been paid for yet.
       let plan = await decide(id, { prompt, page, pieces, past: pastFor("")().visitor, signal: within(LIMITS_MS.plan) });
       stop.signal.throwIfAborted();
+      if (plan.action === "put") mayOpen(id, plan.page); // The plan may name another page. The call that writes is the expensive one.
       set(id, { page: plan.page, target: plan.target, box: plan.box });
       if (plan.action !== "put") {
-        const { result } = world.land({ ...plan, prompt, author, jobId: id });
+        const { result } = world.land({ ...plan, prompt, author, jobId: id, key });
         set(id, { stage: result, page: plan.page, target: plan.target, box: plan.box, again: false, tried: null });
       } else {
         const target = idOf(plan.page, plan.target), old = pieces[target];
@@ -207,11 +223,12 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
         if (faults.length) plan = { ...plan, think: true };
         const order = { prompt, plan, pieces, base: old, past: pastFor(target), faults, before: last?.changes };
         await cook(id, order, { within, arrive(done, { patch: { check, ...patch }, ...landed }) {
+          if (patch.code && !world.hasRoomForCode(patch.page)) throw refused("server-full"); // The room may have gone to somebody else.
           const hider = hiderOf(plan, world.pieces);
           const tried = hider ? { result: "failed", saw: `${hider.name} covers the whole screen and hides this` } : done.tried;
           const notes = tried?.result === "failed" ? withOpen(patch.notes, tried.saw) : patch.notes;
           recent.add({ jobId: id, author, prompt, plan: done.plan, changes: done.changes });
-          const { result } = world.land({ ...patch, ...landed, notes, prompt, author, jobId: id });
+          const { result } = world.land({ ...patch, ...landed, notes, prompt, author, jobId: id, key });
           set(id, { stage: result, page: patch.page, target: patch.target, box: patch.box, again: true, tried: tried && { result: tried.result, saw: tried.saw } });
         } });
       }
@@ -265,5 +282,5 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
     }
   }
 
-  return { submit, retry, tick, takedown, find, get jobs() { return all(); } };
+  return { submit, retry, refusal, tick, takedown, find, get jobs() { return all(); } };
 }

@@ -69,10 +69,23 @@ test("every limit refuses with a reason and changes nothing", () => {
   assert.equal(write("p/p", "set", "k0", "2"), true);
   assert.equal(write("p/p", "set", "k0", "null"), true);
   assert.equal(write("p/p", "set", "one more", "1"), true);
-  const answers = Array.from({ length: 200 }, (_, i) => write(`p/q${Math.floor(i / 10)}`, "set", `k${i % 10}`, big));
+  const answers = Array.from({ length: 200 }, (_, i) => write(`q${Math.floor(i / 10)}/p`, "set", `k${i % 10}`, big));
   assert.ok(answers.includes("piece is full"));
   assert.ok(answers.includes("site is full"));
   assert.ok(data.save().entries.reduce((n, [, key, json]) => n + key.length + json.length, 0) <= LIMITS.total);
+});
+
+test("no page fills up the space of all the others, and home has a part that is only its own", () => {
+  const { data } = setup();
+  const big = j("x".repeat(LIMITS.value - 100)), fill = (piece) => data.serverWrite(piece, Array.from({ length: 8 }, (_, i) => ["set", `k${i}`, big]));
+  assert.ok(fill("a/one").every((answer) => answer === true));
+  assert.equal(fill("a/two").at(-1), "page is full");
+  assert.equal(data.serverWrite("a/one", [["set", "k0", "1"]])[0], true, "it can still shrink");
+  assert.ok(fill("b/one").every((answer) => answer === true), "another page has its own share");
+  for (let i = 0; i < 20; i++) fill(`p${i}/one`);
+  assert.equal(fill("late/one")[0], "site is full");
+  assert.ok([1, 2, 3].flatMap((i) => fill(`home/${i}`)).filter((answer) => answer === true).length * LIMITS.value > LIMITS.home * 0.9);
+  assert.equal(fill("home/4").at(-1), "page is full");
 });
 
 test("one person's flood is cut off without touching anyone else", () => {

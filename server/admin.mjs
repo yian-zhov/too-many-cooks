@@ -1,7 +1,8 @@
-// The keeper's way in: one secret from ADMIN_KEY, sessions, and the desk over HTTP. Everything under /admin comes here before anything else.
+// The keeper's way in: one secret from ADMIN_KEY or ADMIN_KEY_FILE, sessions, and the desk over HTTP. Everything under /admin comes here before anything else.
 // Tries are not counted. A limit for everyone would let any stranger lock the keeper out, and there is no address to tell people apart by.
 // A key this long cannot be guessed instead, so the server does not start with a shorter one.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { hasPart, sendPart } from "./admin-page.mjs";
 import { readJson, send } from "./http.mjs";
 
@@ -14,9 +15,12 @@ const DONE = { ok: 200, unknown: 404, state: 409 };
 export const isAdminPath = (path) => path === "/admin" || path.startsWith("/admin/");
 
 // The key, undefined if there is none, or an error that does not quote it.
-export function readAdminKey({ ADMIN_KEY }) {
-  if (ADMIN_KEY !== undefined && ADMIN_KEY.length < MIN_KEY) throw new Error(`ADMIN_KEY needs at least ${MIN_KEY} characters; leave it out to have no admin page`);
-  return ADMIN_KEY;
+// A file is for containers: whoever may inspect one sees its environment.
+export function readAdminKey({ ADMIN_KEY, ADMIN_KEY_FILE }) {
+  if (ADMIN_KEY !== undefined && ADMIN_KEY_FILE !== undefined) throw new Error("Set ADMIN_KEY or ADMIN_KEY_FILE, not both");
+  const [name, key] = ADMIN_KEY_FILE === undefined ? ["ADMIN_KEY", ADMIN_KEY] : ["ADMIN_KEY_FILE", readFileSync(ADMIN_KEY_FILE, "utf8").replace(/[\r\n]+$/, "")];
+  if (key !== undefined && key.length < MIN_KEY) throw new Error(`${name} needs at least ${MIN_KEY} characters; leave it out to have no admin page`);
+  return key;
 }
 
 // Returns the handler (req, res, url, site), where `site` comes from origins.mjs. Without a key nothing is there.

@@ -155,13 +155,13 @@ test("server code is part of a piece: it weighs, comes back after a rollback, an
   assert.equal(world.events.at(-1).why, "sunk");
 });
 
-test("the oldest piece with server code sinks before there are more than the sandbox runs", () => {
+test("a piece with server code sinks before there are more than the sandbox runs", () => {
   const { world, clock } = setup();
   for (let i = 0; i <= MAX_SERVED; i++) { clock.t++; world.land({ ...put(`p${i}`, "ann", "x"), page: `page-${i % 4}`, code: "1" }); world.land({ ...put(`q${i}`, "ann", "x"), page: `page-${i % 4}` }); }
   const left = Object.values(world.pieces);
   assert.equal(left.filter((p) => p.code).length, MAX_SERVED);
-  assert.equal(left.some((p) => p.name === "p0"), false);
-  assert.ok(left.some((p) => p.name === "q0"));
+  assert.equal(left.some((p) => p.name === "p1"), false, "the oldest of the page that has waited longest for a change, and not of the one that grows");
+  assert.ok(left.some((p) => p.name === "p0") && left.some((p) => p.name === "q1"));
 });
 
 test("the backdrop and the effects take no other piece's place", () => {
@@ -170,4 +170,10 @@ test("the backdrop and the effects take no other piece's place", () => {
   assert.equal(Object.keys(world.pieces).length, MAX_PIECES + 2);
   world.land(put("one-more", "ann", "x"));
   assert.ok(world.pieces["home/effects"] && !world.pieces["home/p0"]);
+});
+
+test("a page that is too heavy by its backdrop and effects alone keeps them", () => {
+  const { world } = setup();
+  for (const name of ["background", "effects"]) assert.equal(world.land(put(name, "ann", "x".repeat(MAX_PAGE_CHARS * 0.6))).result, "live");
+  assert.equal(Object.keys(world.pieces).length, 2);
 });

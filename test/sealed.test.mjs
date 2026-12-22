@@ -74,7 +74,7 @@ test("what comes back fits even when the site is full: nothing is lost, and noth
   const big = "x".repeat(LIMITS.value - 100);
   put("a1"); for (let i = 0; i < 7; i++) set(`k${i}`, big);
   remove();
-  for (let p = 0; p < 9; p++) { put(`f${p}`, `fill${p}`); data.serverWrite(`p/fill${p}`, Array.from({ length: 8 }, (_, i) => ["set", `k${i}`, j(big)])); }
+  for (let p = 0; p < 9; p++) { put(`f${p}`, "fill", `q${p}`); data.serverWrite(`q${p}/fill`, Array.from({ length: 8 }, (_, i) => ["set", `k${i}`, j(big)])); }
   put("a1");
   assert.equal(Object.keys(has()).length, 7);
   assert.deepEqual(data.serverWrite("p/game", [["set", "more", j(big)], ["set", "k0", "1"]]), ["site is full", true]);
@@ -92,6 +92,17 @@ test("sealed data has a limit, and what was sealed longest ago goes first", () =
   remove();
   put(`g${lots - 1}`);
   assert.match(has().k0, new RegExp(`^${lots - 1} `));
+});
+
+test("sealed data is not pushed out by that of a page that has more of it, and home's only by its own", () => {
+  const { data, put, remove, set, has } = setup();
+  const seal = (page, job) => { put(job, "game", page); for (let i = 0; i < 7; i++) set(`k${i}`, `${job} ${"x".repeat(LIMITS.value - 50)}`, `${page}/game`); remove("game", page); };
+  seal("home", "h0"); seal("quiet", "q0");
+  for (let n = 0; n < 2 * Math.ceil(MOST_SEALED / (7 * LIMITS.value)); n++) seal("busy", `b${n}`);
+  assert.ok(j(data.save().lots).length < MOST_SEALED * 1.1);
+  for (const [page, job] of [["home", "h0"], ["quiet", "q0"]]) { put(job, "game", page); assert.match(has(`${page}/game`).k0, new RegExp(`^${job} `)); }
+  put("b0", "game", "busy");
+  assert.deepEqual(has("busy/game"), {}, "it has lost its own oldest");
 });
 
 test("the server keeps it through a restart, and refuses data written in the old way", { timeout: 60_000 }, async (t) => {

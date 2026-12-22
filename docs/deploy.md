@@ -1,0 +1,368 @@
+# Run your own site
+
+- [Try it on your own computer](#try-it-on-your-own-computer): three minutes, no domain, no key
+- [Put it on the internet](#put-it-on-the-internet)
+- [Settings](#settings)
+- [The site's data](#the-sites-data): backup, restore, upgrade, going back
+- [Security](#security)
+- [How much it can take](#how-much-it-can-take)
+- [When something is wrong](#when-something-is-wrong)
+
+All commands are run in the project's folder.
+
+## Try it on your own computer
+
+You need Node 22 or later.
+
+```sh
+npm ci
+DEMO=1 npm start
+```
+
+Open <http://localhost:4747>, type `rain` and press Enter. A demo cook answers. It has a few canned dishes, uses no network and costs nothing.
+
+Or with Docker instead of Node:
+
+```sh
+docker build -t too-many-cooks .
+docker run --rm --init -e DEMO=1 -p 127.0.0.1:4747:4747 too-many-cooks
+```
+
+Ctrl-C stops it. In this Docker version, what people made is gone after that.
+
+If the page opens but stays empty, your browser does not resolve `*.localhost` to your own computer. Try Chrome or Firefox.
+
+## Put it on the internet
+
+Three containers run on one machine:
+
+| Container | What it does | What it can reach |
+| --- | --- | --- |
+| `caddy` | HTTPS, certificates, limits for each address | The internet |
+| `app` | The site | Only the other two containers |
+| `egress` | The way out for `app` | Opens connections to the model providers and refuses all others |
+
+### What you need
+
+- **A Linux machine** with a public IPv4 address, 2 GB of memory and 2 CPU cores. Ports 80 and 443 must be free and open to the internet.
+- **Docker Engine 28.0 or later** with the Compose plugin. Older versions cannot separate `app` from the machine it runs on. Check with `docker version` and `docker compose version`.
+- **Two domains.** They must be two different registered domains, such as `example.com` and `stage-example.net`. Two names under one domain are not enough.
+  - One is for the page. A name below it is fine, such as `cooks.example.com`.
+  - The other is for the stage, where the crowd's code runs. Serve nothing else on it, now or later.
+- **DNS for the stage's domain at a provider that Caddy can work with.** The stage needs a wildcard certificate, and the certificate authority gives one only to whoever can change the domain's DNS. The project is set up for Cloudflare. For others, see [Another DNS provider](#another-dns-provider). The page's domain can be anywhere.
+
+**Why two domains?** Everyone who visits runs code that strangers had a model write. On a domain of its own, that code cannot get at the page's storage, where the players' API keys are. A browser can also run it in a process of its own, so a script that hangs does not hang the page.
+
+### 1. Point the domains at the machine
+
+Create two DNS records with your machine's IPv4 address:
+
+| Type | Name | For example |
+| --- | --- | --- |
+| A | the page | `cooks.example.com` |
+| A | everything below the stage's domain | `*.stage-example.net` |
+
+- With Cloudflare, set both to **DNS only** (the gray cloud). Otherwise every visitor arrives with Cloudflare's address, and the limits for each address hit everyone together.
+- Create no AAAA records. Docker may pass on IPv6 visitors under one shared address, with the same result.
+
+Check, with your own names. Both must print your machine's address:
+
+```sh
+dig +short cooks.example.com
+dig +short s1.stage-example.net
+```
+
+### 2. Make a DNS token
+
+At Cloudflare: My Profile, API Tokens, Create Token, template "Edit zone DNS". Under "Zone Resources" choose the stage's domain and nothing else. Keep the page open for step 4.
+
+### 3. Get the project and fill in the settings
+
+Clone this repository on the machine and go into its folder. Then:
+
+```sh
+cp .env.example .env
+```
+
+Open `.env` in an editor and set `SHELL_DOMAIN`, `STAGE_DOMAIN` and `ACME_EMAIL`. Leave `DEMO=1` in for the first start.
+
+### 4. Make the two secrets
+
+```sh
+mkdir -m 700 secrets
+openssl rand -hex 32 > secrets/admin_key
+```
+
+Put the DNS token in the file `secrets/dns_token` with an editor, as its only line. Then:
+
+```sh
+chmod 444 secrets/admin_key secrets/dns_token
+```
+
+The files can be read by all because the containers run as other users. The folder is what keeps everyone else on the machine out.
+
+### 5. Start
+
+```sh
+docker compose build
+docker compose up -d
+```
+
+The first build takes a few minutes.
+
+### 6. Check
+
+```sh
+docker compose ps
+```
+
+All three must be `Up`, and `app` must be `healthy`.
+
+```sh
+docker compose logs app
+```
+
+Must show your page's address and `(demo cook)`.
+
+```sh
+curl -I https://cooks.example.com
+curl -I https://s1.stage-example.net/stage
+```
+
+Both must answer `200`. The certificates can take a minute or two after the first start. If they do not come, see [When something is wrong](#when-something-is-wrong).
+
+Now open the page in a browser and send `rain`. It must start to rain.
+
+### 7. Let the real models in
+
+The demo needs no key, so it is not for the public: anyone can fill the site with it. Delete the line `DEMO=1` from `.env`, then:
+
+```sh
+docker compose up -d
+docker compose logs --tail 1 app
+```
+
+The last line must now say `(players bring their own keys)`. Open the page, choose a model and paste a key. If the page says the key was checked and saved, the way out works too.
+
+What was made with the demo is still there. To start empty instead, see [Start over](#start-over).
+
+### Another DNS provider
+
+1. Find yours in the [list of modules](https://github.com/caddy-dns). The module's page says what it is called and what it needs.
+2. In `deploy/caddy.Dockerfile`, change `DNS_MODULE`, for example to `github.com/caddy-dns/digitalocean`.
+3. In `deploy/Caddyfile`, change the line `dns cloudflare {file./run/secrets/dns_token}` to what the module's page says. `{file./run/secrets/dns_token}` stands for the token in your file.
+4. If it needs more than one secret, add the others in `compose.yaml` in the same way as `dns_token`, in both places.
+5. `docker compose build caddy`, then `docker compose up -d`.
+
+Only Cloudflare's module has been built with this project.
+
+## Settings
+
+### In `.env`
+
+| Name | Needed | Meaning |
+| --- | --- | --- |
+| `SHELL_DOMAIN` | yes | The page's domain, without `https://` |
+| `STAGE_DOMAIN` | yes | The stage's domain, without `*.` |
+| `ACME_EMAIL` | yes | The certificate authority gets this address |
+| `DEMO` | no | `1` lets the demo cook answer. Delete the line for real models; any other value means the same as no line |
+| `BURNERS` | no | How many prompts are cooked at once. Without it, 6 |
+
+After a change: `docker compose up -d`.
+
+### Of the server itself
+
+`compose.yaml` and the `Dockerfile` set these for you. They matter if you run the server without them.
+
+| Name | Default | Set here to | Meaning |
+| --- | --- | --- | --- |
+| `PORT` | `4747` | `4747` | The port. `0` takes any free one |
+| `LISTEN_HOST` | `127.0.0.1` | `0.0.0.0` | The address it listens on. The default lets only the same machine in |
+| `SHELL_ORIGIN` | `http://localhost:PORT` | from `SHELL_DOMAIN` | The page's origin. POST requests from any other are refused |
+| `STAGE_ORIGIN` | `http://s{n}.localhost:PORT` | from `STAGE_DOMAIN` | The stage's origin. `{n}` must be in the first label |
+| `EVENT_LOG` | `data/events.jsonl` | `/data/events.jsonl` | The history. The other files of the site lie beside it |
+| `ADMIN_KEY` | | | The secret for `/admin`, at least 32 characters. Without this one and the next, there is no `/admin` |
+| `ADMIN_KEY_FILE` | | `/run/secrets/admin_key` | A file with that secret. With both, the server does not start |
+| `BURNERS` | `6` | from `.env` | See above |
+| `DEMO` | | from `.env` | See above |
+| `DEMO_PACE` | `1` | | How long the demo cook takes; smaller is faster |
+| `NODE_USE_ENV_PROXY`, `HTTPS_PROXY` | | `1`, `http://egress:3128` | Node's own settings: send requests to the providers through `egress`. Needs Node 22.21 or later |
+
+### The admin key
+
+Whoever has it can take down anything on the site.
+
+- `openssl rand -hex 32` in step 4 made it. Keep a copy in a password manager.
+- It is in a file because an environment variable is easy to see: `docker inspect` prints it, and every process the server starts can inherit it.
+- Never commit it. Git ignores the folder `secrets/`.
+- To change it, which also ends every login:
+
+```sh
+rm -f secrets/admin_key
+openssl rand -hex 32 > secrets/admin_key
+chmod 444 secrets/admin_key
+docker compose up -d --force-recreate app
+```
+
+## The site's data
+
+Everything the site knows is in the Docker volume `too-many-cooks_data`:
+
+| File | What is in it |
+| --- | --- |
+| `events.jsonl` | The history: every change, with its code |
+| `events.jsonl.salt` | Turns a visitor's private id into a public one. Without it everyone is a stranger to their own changes |
+| `events.jsonl.shared.json` | The data of guestbooks, scoreboards and games |
+| `events.jsonl.stickers.jsonl`, `events.jsonl.sticker-uses.json` | The stickers, and how often each was thrown |
+| `events.jsonl.reports.jsonl` | What visitors reported |
+
+A file appears when there is something to put in it. Keep all of them private, and always together. API keys are in none of them.
+
+`docker compose down` keeps the volume. **`docker compose down -v` deletes it.**
+
+### Backup
+
+The site stops for a few seconds, so that the files fit together. Pages that are open say that the connection is lost, and connect again by themselves, at most about half a minute after the site is back. Prompts that are not done yet are lost, so choose a quiet hour.
+
+```sh
+mkdir -p -m 700 backups
+docker compose stop app
+docker run --rm --network none --user root -v too-many-cooks_data:/data:ro -v "$PWD/backups:/backup" too-many-cooks sh -c 'cd /data && tar czf /backup/site.tgz events.jsonl*'
+docker compose start app
+```
+
+Give the file a name with the date, look into it, and copy it to another machine:
+
+```sh
+mv backups/site.tgz "backups/site-$(date +%F-%H%M).tgz"
+ls -l backups
+tar tzf backups/site-2026-12-31-0900.tgz
+```
+
+The list must name `events.jsonl` and `events.jsonl.salt`. Also keep copies of `.env` and `secrets/`, apart from the backup.
+
+### Restore
+
+Put the backup at `backups/site.tgz` first.
+
+```sh
+docker compose stop app
+```
+
+If the site has data now, set it aside. Nothing is deleted. If the folder `old` is there from an earlier time, the command stops; take another name.
+
+```sh
+docker run --rm --network none --user root -v too-many-cooks_data:/data too-many-cooks sh -c 'mkdir /data/old && mv /data/events.jsonl* /data/old/'
+```
+
+Unpack the backup and start:
+
+```sh
+docker run --rm --network none --user root -v too-many-cooks_data:/data -v "$PWD/backups:/backup:ro" too-many-cooks tar xzf /backup/site.tgz -C /data
+docker compose start app
+```
+
+Then reload the pages that were open. They have seen changes that are not in the backup, and would not take in new ones.
+
+On a new machine, do steps 1 to 5 of the installation first, so that the volume is there.
+
+### Start over
+
+Stop the app, set the data aside as above, and start the app.
+
+### Upgrade
+
+1. Make a backup.
+2. Write down the version you have: `git rev-parse HEAD`
+3. Then:
+
+```sh
+git pull
+docker compose build --pull
+docker compose up -d
+docker compose ps
+```
+
+Pages that were open connect again by themselves. They go on with the scripts of the old version until they are reloaded, so whoever has one open should reload it once.
+
+### Go back to the version before
+
+```sh
+git checkout THE-VERSION-YOU-WROTE-DOWN
+docker compose build
+docker compose up -d
+```
+
+If the old version does not start, because the new one has changed the files, restore the backup you made before the upgrade. What people did since then is lost.
+
+## Security
+
+**The way out.** `app` has no internet. Its requests go through `egress`, which opens connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, port 443, and to nothing else. The list comes from the menu of models in `server/cook-model.mjs`. If the crowd's server code ever breaks out of its engine, it finds no internal network and no cloud metadata address. It could still talk to those two providers.
+
+**Limits for each address.** They are in `deploy/Caddyfile`. Beyond them, the answer is 429.
+
+| What | At most |
+| --- | --- |
+| Prompts, stickers, translations, key checks and reports together | 30 a minute |
+| Logins at `/admin` | 10 a minute |
+| Opening the stream of news, `/events` | 60 a minute |
+| Everything together | 500 in 10 seconds |
+
+After changing them: `docker compose build caddy`, then `docker compose up -d`.
+
+What they do not do:
+
+- They do not limit how many `/events` connections one address keeps **open**, only how fast it opens them. An hour is enough to open 3,600. Each counts as somebody on the page, and so in votes on who hung a browser.
+- People behind one address, such as a school or a mobile network, share one limit.
+- Someone with many addresses gets the limit many times.
+
+**Tell your players that their keys pass through your server.** Each prompt carries the player's API key to your server, which hands it to the provider. The server does not write it down or log it, and forgets it when the request is done. But you could change that, and your players cannot check. The key panel says that the key goes through the server and advises a key with a spending limit. Say it too where you invite people.
+
+**What is logged.** `docker compose logs` shows starts, errors and refused connections. Caddy keeps no list of visits. If it logs an error with an address, the visitor's private id in it is replaced.
+
+**Taking things down.** Nothing is checked before it goes live, so look often.
+
+1. Visitors report with the flag at the top of the page, below a prompt, or in the sticker pack.
+2. Open `https://YOUR-PAGE/admin` and log in with the admin key.
+3. The most reported comes first. Look at it, then take it down or ignore it. It leaves the page, the history and every open browser at once.
+4. Look at the later versions listed with it. They may hold the same thing.
+5. A takedown can be undone, because the content stays in the files on your machine and in your backups. If the law wants it erased, you have to do that by hand.
+
+You are the one who publishes what the crowd makes. Find out what the law where you live asks of you.
+
+**Also read** [Before going public](../README.md#before-going-public). It has what no setup can solve, such as forms that ask for keys.
+
+## How much it can take
+
+Measured with 2,000 simulated viewers on the same machine, the server held to 2 cores, **without** Docker, Caddy, HTTPS or a real network:
+
+| | 200 prompts at once | 2,000 people throwing reactions |
+| --- | --- | --- |
+| CPU, of one core | About 16% | About 30% |
+| Memory of the main process | 73 MB | 76 MB |
+| Sent to each viewer | 3.1 KB/s | 8.4 KB/s |
+
+- 2,000 viewers at 8.4 KB/s are about 17 MB/s, or 135 Mbit/s. Your line may be full before your CPU is.
+- The server code of pieces runs in a second process: 64 MB with one such piece, 513 MB with 40 that had all filled their memory. 40 is the most the site allows. `app` may use 1 GB, `caddy` 512 MB, `egress` 128 MB.
+- Prompts wait in one line of 300 for everyone, at most 10 under way for each person, and 6 are cooked at once. If the line is often long, raise `BURNERS`.
+- One site is one `app` container. Do not start a second one on the same data.
+
+## When something is wrong
+
+Look at the logs first: `docker compose logs --tail 50 app`, and the same for `caddy` and `egress`.
+
+| What you see | Why, and what to do |
+| --- | --- |
+| `set it in .env` | A setting is missing. See [Settings](#in-env) |
+| `port is already allocated` or `address already in use` | Something else on the machine uses port 80 or 443. Stop it |
+| `app` restarts again and again | Its log says why. `ADMIN_KEY_FILE needs at least 32 characters`: make the key again. `EACCES` for `/run/secrets/admin_key`: do the `chmod` of step 4 |
+| `belongs to another event log` | The files do not fit together, for example after half a restore. Restore all of them from one backup |
+| No certificate for the page | The domain does not point here, or port 80 or 443 is closed on the way. Check step 1 and the firewall |
+| No certificate for the stage | The DNS token is wrong or is for another domain. Caddy's log says what the provider answered. After changing the file: `docker compose up -d --force-recreate caddy` |
+| `too many certificates` in Caddy's log | The authority's weekly limit. Wait, and do not delete the volume `caddy-data` |
+| The page opens, the stage stays empty | The stage's domain fails. Open `https://s1.YOUR-STAGE-DOMAIN/stage`: it must answer with an empty page and no certificate warning |
+| Checking a key ends with "The provider did not answer" | See `docker compose logs egress`. `refused` names an address that is not on the list; `no connection` means that the machine itself does not get there |
+| Many people get 429 at once | They arrive under one address. Is there a proxy in front, such as Cloudflare's orange cloud, or an AAAA record? See step 1 |
+| POST requests get 403 `origin` | The page was opened under another name than `SHELL_DOMAIN` |
+| Open pages still say "Connection lost" after a restart | They try again by themselves, at most 30 seconds apart. If many share one address, some have to wait longer, because Caddy lets each address open 60 streams a minute |
+| `/admin` answers 404 | The server has no admin key. See [The admin key](#the-admin-key) |

@@ -1,0 +1,82 @@
+# The site behind HTTPS. How to use it: docs/deploy.md
+name: too-many-cooks
+
+x-common: &common
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # The game server. It has no network but "inside", which leads nowhere.
+  app:
+    <<: *common
+    build: .
+    image: too-many-cooks
+    environment:
+      SHELL_ORIGIN: https://${SHELL_DOMAIN:?set it in .env}
+      STAGE_ORIGIN: https://s{n}.${STAGE_DOMAIN:?set it in .env}
+      ADMIN_KEY_FILE: /run/secrets/admin_key
+      # Requests to the model providers go through "egress".
+      NODE_USE_ENV_PROXY: "1"
+      HTTPS_PROXY: http://egress:3128
+      # Taken from .env if they are there.
+      DEMO:
+      BURNERS:
+    secrets: [admin_key]
+    volumes: ["data:/data"]
+    networks: [inside]
+    depends_on: [egress]
+    mem_limit: 1g
+    pids_limit: 200
+
+  # The way out: opens connections to the model providers and to nothing else.
+  egress:
+    <<: *common
+    image: too-many-cooks
+    pull_policy: never # It is the image of "app", built here.
+    command: ["node", "server/egress.mjs"]
+    healthcheck: { disable: true }
+    networks: [inside, outside]
+    mem_limit: 128m
+    pids_limit: 100
+
+  # HTTPS, certificates and limits by address.
+  caddy:
+    <<: *common
+    build:
+      context: .
+      dockerfile: deploy/caddy.Dockerfile
+    image: too-many-cooks-caddy
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      SHELL_DOMAIN:
+      STAGE_DOMAIN:
+      ACME_EMAIL: ${ACME_EMAIL:?set it in .env}
+    secrets: [dns_token]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["caddy-data:/data", "caddy-config:/config"]
+    networks: [inside, outside]
+    depends_on:
+      app: { condition: service_healthy }
+    mem_limit: 512m
+
+networks:
+  # No way to the internet, and none to the host itself.
+  inside:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  outside:
+
+volumes:
+  data: # The site: its history, its shared data, its stickers, the reports.
+  caddy-data: # Certificates. Without them Caddy asks for new ones, and there is a weekly limit.
+  caddy-config:
+
+secrets:
+  admin_key: { file: ./secrets/admin_key }
+  dns_token: { file: ./secrets/dns_token }

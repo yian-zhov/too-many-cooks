@@ -2,6 +2,7 @@
 // Pieces are kept by id, which is "page/name". Whoever comes last changes a piece, at once. Only wiping a whole page is put to the room, in what the code calls a duel.
 import { idOf } from "../public/place.js";
 import { applyBad, isBad, NOTHING_BAD, runOf } from "./blame.mjs";
+import { followPages, NO_PAGES, oldestOf, refusalOf, spareFor, thingsIn } from "./pages.mjs";
 import { LIMITS } from "./sandbox/limits.mjs";
 import { applyDown, downIn } from "./takedown.mjs";
 
@@ -10,7 +11,6 @@ export const MAX_PIECES = 24; // per page, not counting its background and effec
 export const MAX_PAGE_CHARS = 200_000; // of code on one page: everyone who opens it downloads it, and every prompt there sends it to a model
 export const MAX_TOTAL = 240; // on the whole site
 export const MAX_SERVED = LIMITS.pieces; // with server code, on the whole site: each has its own engine
-const APART = new Set(["background", "effects"]);
 const weight = (p) => p.html.length + (p.code?.length ?? 0);
 
 // What browsers get of a piece. A list of what to show, so that nothing else, above all its server code, ever goes along.
@@ -41,36 +41,68 @@ export function withRuns(events) {
   });
 }
 
-export function createWorld({ now = Date.now, history = [], onEvent = () => {} } = {}) {
+// `isHere(page)` says whether somebody has that page open.
+export function createWorld({ now = Date.now, history = [], onEvent = () => {}, isHere = () => false } = {}) {
   let events = withRuns(history);
-  let pieces = events.reduce(applyEvent, {});
+  let pieces = {}, places = NO_PAGES;
+  const marks = new Map(); // job id -> the mark of the key that paid for it. In memory only: it never becomes part of an event.
+  const keyOf = (jobId) => marks.get(jobId) ?? null;
+  const follow = (e) => {
+    pieces = applyEvent(pieces, e);
+    places = followPages(places, e, pieces, keyOf);
+  };
+  events.forEach(follow);
   let down = downIn(events); // the job ids the keeper has taken down
   let duels = {}; // page -> the vote on wiping it
 
   const rev = () => events.length;
   const on = (page) => Object.values(pieces).filter((p) => p.page === page);
 
-  // The piece that has to go because its page or the whole site is full, or undefined. Backdrops go last.
-  function surplus(page) {
-    const things = (list) => list.filter((p) => !APART.has(p.name));
-    const oldest = (list) => list.toSorted((a, b) => a.at - b.at || a.rev - b.rev)[0];
-    const here = on(page), all = Object.values(pieces);
-    if (things(here).length > MAX_PIECES || here.reduce((n, p) => n + weight(p), 0) > MAX_PAGE_CHARS) return oldest(things(here));
-    const served = all.filter((p) => p.code);
-    if (served.length > MAX_SERVED) return oldest(served);
-    if (all.length > MAX_TOTAL) return oldest(things(all)) ?? oldest(all);
+  const isServed = (p) => Boolean(p.code), isAny = () => true;
+  const listOf = (counts) => Object.values(pieces).filter(counts);
+  const spare = (page, counts) => spareFor(page, listOf(counts), places, isHere);
+  const sink = ({ page, name }) => commit({ t: "remove", page, name, why: "sunk" });
+
+  // Makes room on the whole site for a piece that has just landed. Pages that can spare something give it, see spareFor. If none can, the
+  // page that has grown gives up its own oldest piece. If the new piece is all it has, that was let in while there was room: it stays, and
+  // the site is over its limit until a page can spare something. No more pages are opened till then, so that is by one for each burner at most.
+  function fitSite({ page, name }, counts, most, grown) {
+    for (let mayPay = grown; listOf(counts).length > most;) {
+      const other = spare(page, counts), own = listOf((p) => counts(p) && p.page === page && p.name !== name);
+      const gone = other ?? (mayPay ? oldestOf(thingsIn(own)) ?? oldestOf(own) : undefined);
+      if (!gone) return;
+      if (!other) mayPay = false;
+      sink(gone);
+    }
+  }
+
+  // Pieces sink when their page is too full, then when the whole site is. `before` is what stood in the place of `piece`.
+  function fit(piece, before) {
+    const here = on(piece.page), things = thingsIn(here);
+    if (things.length > MAX_PIECES || (things.length && here.reduce((n, p) => n + weight(p), 0) > MAX_PAGE_CHARS)) sink(oldestOf(things));
+    fitSite(piece, isServed, MAX_SERVED, isServed(piece) && !before?.code);
+    fitSite(piece, isAny, MAX_TOTAL, !before);
   }
 
   const commit = (e) => {
-    const full = { ...e, rev: rev() + 1, at: now() };
-    if (full.piece) full.piece = { ...full.piece, run: runOf(full.piece, pieces[idOfEvent(full)]), rev: full.rev, at: full.at };
+    const full = { ...e, rev: rev() + 1, at: now() }, before = pieces[idOfEvent(full)];
+    if (full.piece) full.piece = { ...full.piece, run: runOf(full.piece, before), rev: full.rev, at: full.at };
     events = [...events, full];
-    pieces = applyEvent(pieces, full);
+    follow(full);
     down = applyDown(down, full);
     onEvent(full);
-    const extra = full.piece && surplus(full.piece.page);
-    if (extra) commit({ t: "remove", page: extra.page, name: extra.name, why: "sunk" });
+    if (full.piece) fit(full.piece, before);
   };
+
+  // Why this person may not open that page, or null; see refusalOf.
+  const hasRoom = (page) => listOf(isAny).length < MAX_TOTAL || Boolean(spare(page, isAny));
+  const refusal = (person, page, underWay = []) => refusalOf(places, person, page, { underWay, now: now(), hasRoom: () => hasRoom(page) });
+
+  // Whether server code can run there without taking the place of a piece on home or on a page with people.
+  function hasRoomForCode(page) {
+    const served = listOf(isServed);
+    return served.length < MAX_SERVED || served.some((p) => p.page === page) || Boolean(spare(page, isServed));
+  }
 
   const broken = () => events.reduce(applyBad, NOTHING_BAD);
 
@@ -82,9 +114,10 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {} }
 
   // For a put, `base` is the rev of the version the model was shown, null if there was none, and `mixed` says what came in between:
   // { with: the jobs whose changes stayed, over: the job of each change that was covered, once for each place }.
-  // Without `mixed` the new version replaces whatever is there.
-  function land(patch) {
+  // Without `mixed` the new version replaces whatever is there. `key` is the mark of the key that paid for it.
+  function land({ key, ...patch }) {
     const { action, page, target, prompt, jobId } = patch;
+    if (key) marks.set(jobId, key);
     if (action === "remove" && !pieces[idOf(page, target)]) return { result: "gone" };
     if (action === "wipe" && on(page).length) {
       // Whoever asks for it while the vote is on shares its outcome.
@@ -126,14 +159,16 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {} }
   }
 
   // Puts an author's own version where it was, or on `to`. It keeps its job id: code that hangs is one culprit everywhere.
-  // Returns "ok", or why not.
-  function restore(author, rev, to) {
+  // Returns "ok", or why not. `refuse(person, page)` has the last word: this may open a page.
+  function restore(author, rev, to, refuse = () => null) {
     const { t, piece } = events[rev - 1] ?? {};
     if (t !== "put") return "rev";
     if (piece.author !== author) return "author";
     if (isBad(broken(), piece) || down.has(piece.jobId)) return "down";
     const page = to ?? piece.page;
     if (pieces[idOf(page, piece.name)]?.jobId === piece.jobId) return "live";
+    const no = refuse({ author, key: keyOf(piece.jobId) }, page) ?? (piece.code && !hasRoomForCode(page) ? "server-full" : null);
+    if (no) return no;
     write({ ...piece, action: "put", target: piece.name, page }, { back: true });
     return "ok";
   }
@@ -183,7 +218,7 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {} }
   }
 
   return {
-    land, vote, tick, restore, quarantine, quarantineScript, authorOf, takedown, allow,
+    land, vote, tick, restore, refusal, hasRoomForCode, quarantine, quarantineScript, authorOf, takedown, allow,
     get down() { return down; },
     get rev() { return rev(); },
     get pieces() { return pieces; },

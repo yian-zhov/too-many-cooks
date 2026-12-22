@@ -5,6 +5,7 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { createWorld, shownPiece } from "../server/world.mjs";
 import { createKitchen, FAILURES, MAX_QUEUE } from "../server/kitchen.mjs";
+import { REFUSALS } from "../server/pages.mjs";
 import { planText } from "./fake-model.mjs";
 
 const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await sleep(5); assert.ok(ok(), "timed out"); };
@@ -58,7 +59,7 @@ test("a failure in either call is broadcast as a known code, never as the error'
   const both = { "model-key": fail("sk-123 is wrong", "key"), "model-rate": fail("x", "rate"), broken: fail("x", "constructor"), declined: () => "sorry, I cannot do that\n" };
   const plans = { ...both, "bad-answer": () => planText({ target: "../x" }) };
   const writes = { ...both, "bad-answer": () => HEAD, code: () => `${HEAD}<script>let a; let a;</script>` };
-  assert.deepEqual(FAILURES.filter((code) => code !== "timeout" && code !== "model-balance").sort(), Object.keys(writes).sort());
+  assert.deepEqual(FAILURES.filter((code) => code !== "timeout" && code !== "model-balance" && !REFUSALS.includes(code)).sort(), Object.keys(writes).sort());
   const k = createKitchen({ world: createWorld() });
   for (const code of Object.keys(plans)) k.submit(code, "ann", { triage: async () => plans[code](), write: () => assert.fail("not after a failed plan") });
   for (const code of Object.keys(writes)) k.submit(code, "bob", cookWith("cat", async function* () { yield writes[code](); }));

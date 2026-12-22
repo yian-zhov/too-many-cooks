@@ -7,7 +7,7 @@ import { sayName } from "./timeline.js";
 
 const MOST = 2; // on the screen: it must not wall off the page
 const SAY = { put: "taken-changed", remove: "taken-removed", wipe: "taken-wiped" };
-const AGAIN = new Set(["too-fast", "retry"]); // Worth another try. Anything else means there is nothing left to bring back.
+const AGAIN = { has: (word) => word === "too-fast" || word === "retry" || Boolean(word?.startsWith("why-")) }; // Worth another try. Anything else means there is nothing left to bring back.
 
 const make = (tag, text = "") => Object.assign(document.createElement(tag), { textContent: text });
 

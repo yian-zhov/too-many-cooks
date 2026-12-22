@@ -15,7 +15,7 @@ import { createLive, RECENT } from "./live.mjs";
 import { sharedAt, tagsFor } from "./share.mjs";
 import { createDemoCook } from "./cook-demo.mjs";
 import { checkKey, createKeyCook, menuFor, ModelError, PROVIDERS } from "./cook-model.mjs";
-import { loadSalt, publicId } from "./identity.mjs";
+import { createKeyMark, loadSalt, publicId } from "./identity.mjs";
 import { createLimiter } from "./limiter.mjs";
 import { originsFor } from "./origins.mjs";
 import { createTrials } from "./trials.mjs";
@@ -37,6 +37,7 @@ import { HOME, NAME, pageOf } from "../public/place.js";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const env = process.env;
 const PORT = Number(env.PORT ?? 4747);
+const LISTEN_HOST = env.LISTEN_HOST ?? "127.0.0.1"; // Not "HOST": some shells set that by themselves.
 const adminKey = readAdminKey(env); // Before anything is read or written: a weak key stops the start.
 let site; // Its origins and policies.
 const LOG = env.EVENT_LOG ?? join(ROOT, "data", "events.jsonl");
@@ -52,7 +53,7 @@ const world = createWorld({ history: events, onEvent: (e) => {
   history.add(e);
   data.apply(e);
   runner.apply(e);
-} });
+}, isHere: (name) => page.isOpen(name) });
 const history = createHistory(world.events);
 const saved = existsSync(DATA) ? JSON.parse(readFileSync(DATA, "utf8")) : undefined;
 if (Array.isArray(saved)) throw new Error(`${DATA} was written before shared data came back with its piece; move it away to start with empty data`);
@@ -106,14 +107,15 @@ setInterval(saveUses, SAVE_MS);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { runner.close(); save(); saveUses(); process.exit(0); });
 
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
-const FILES = new Set(["index.html", "shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "panel.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "incoming.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
-const STAGE_PARTS = ["place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-morph.js"]; // Inlined, because the stage may not load anything.
-const TRIAL_PARTS = ["piece-scope.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
+const FILES = new Set(["index.html", "shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "panel.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "incoming.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
+const STAGE_PARTS = ["place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
+const TRIAL_PARTS = ["piece-scope.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
 const MAX_BODY = { "/shared": 100_000, "/call": 16_000, "/tried": 16_000 }, MAX_OTHER_BODY = 4_000, MAX_REQUESTS = 40;
 
 const REPORTED = { ok: 200, report: 400, unknown: 404, down: 410, fast: 429 };
 const UNREAD = { rev: 404, down: 410 }; // Why the prompt of a change cannot be translated.
-const RESTORED = { ok: 200, author: 403, rev: 404, live: 409, down: 410, fast: 429 };
+const REFUSED = { "own-pages": 409, "pages-fast": 429, "site-full": 503, "server-full": 503, "own-prompts": 429 }; // See server/pages.mjs.
+const RESTORED = { ok: 200, author: 403, rev: 404, live: 409, down: 410, fast: 429, ...REFUSED };
 
 const zip = promisify(gzip);
 const packs = new Map(); // library file -> its gzip, made once however many people open the page
@@ -167,11 +169,12 @@ function listFrom(text) {
   }
 }
 
-// The cook for one prompt, or the code of what is wrong with the order.
+// The cook for one prompt and the mark of the key that pays for it, or the code of what is wrong with the order. The demo has no keys.
+const markOf = createKeyMark();
 function cookFor({ provider, model, apiKey }) {
-  if (demoCook) return { cook: demoCook };
+  if (demoCook) return { cook: demoCook, key: null };
   try {
-    return { cook: createKeyCook({ provider, model, apiKey }) };
+    return { cook: createKeyCook({ provider, model, apiKey }), key: markOf(apiKey) };
   } catch (err) {
     return { error: err instanceof ModelError ? "key" : "model" };
   }
@@ -189,11 +192,12 @@ async function handle(req, res) {
     const body = await readJson(req, MAX_BODY[url.pathname] ?? MAX_OTHER_BODY).catch(() => null);
     if (!body) return send(res, 400, { error: "body" });
     if (url.pathname === "/prompt" && Object.hasOwn(body, "again")) {
-      const { cook, error } = cookFor(body);
+      const { cook, key, error } = cookFor(body);
       if (error) return send(res, 400, { error });
       if (!mayRetry(viewer)) return send(res, 429, { error: "fast" });
-      const id = kitchen.retry(viewer, body.again, cook);
+      const id = kitchen.retry(viewer, body.again, cook, key);
       if (id === "gone") return send(res, 410, { error: "gone" });
+      if (Object.hasOwn(REFUSED, id)) return send(res, REFUSED[id], { error: id });
       return id ? send(res, 202, { id }) : send(res, 503, { error: "full" });
     }
     if (url.pathname === "/prompt") {
@@ -201,9 +205,12 @@ async function handle(req, res) {
       if (!prompt) return send(res, 400, { error: "empty" });
       const page = body.page ?? HOME;
       if (typeof page !== "string" || !NAME.test(page)) return send(res, 400, { error: "page" });
-      const { cook, error } = cookFor(body);
+      const { cook, key, error } = cookFor(body);
       if (error) return send(res, 400, { error });
-      const id = kitchen.submit(prompt, viewer, cook, page);
+      const no = kitchen.refusal({ author: viewer, key }, page);
+      if (no) return send(res, REFUSED[no], { error: no });
+      const id = kitchen.submit(prompt, viewer, cook, page, null, key);
+      if (Object.hasOwn(REFUSED, id)) return send(res, REFUSED[id], { error: id });
       return id ? send(res, 202, { id }) : send(res, 503, { error: "full" });
     }
     if (url.pathname === "/sticker") {
@@ -233,7 +240,7 @@ async function handle(req, res) {
     if (url.pathname === "/restore") {
       const { rev, page } = body;
       if (page !== undefined && (typeof page !== "string" || !NAME.test(page))) return send(res, 400, { error: "page" });
-      const result = !Number.isInteger(rev) ? "rev" : mayRestore(viewer) ? world.restore(viewer, rev, page) : "fast";
+      const result = !Number.isInteger(rev) ? "rev" : mayRestore(viewer) ? world.restore(viewer, rev, page, kitchen.refusal) : "fast";
       return send(res, RESTORED[result], result === "ok" ? {} : { error: result });
     }
     if (url.pathname === "/report") {
@@ -329,7 +336,7 @@ async function handle(req, res) {
 const server = createServer((req, res) => handle(req, res).catch((err) => {
   console.error(err);
   if (!res.headersSent) send(res, 500, {});
-})).listen(PORT, "127.0.0.1", () => {
+})).listen(PORT, LISTEN_HOST, () => {
   site = originsFor(env, server.address().port);
   console.log(`${site.shell} (${demoCook ? "demo cook" : "players bring their own keys"})`);
 });

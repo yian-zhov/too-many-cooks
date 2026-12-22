@@ -200,5 +200,5 @@ export function createLive({ world, kitchen, data, history, visit, reactions, go
     }
   }
 
-  return { join, tick, isHere: (person) => [...viewers.values()].some((v) => v.id === person), get count() { return viewers.size; } };
+  return { join, tick, isOpen: (page) => [...viewers.values()].some((v) => v.page === page), isHere: (person) => [...viewers.values()].some((v) => v.id === person), get count() { return viewers.size; } };
 }

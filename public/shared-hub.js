@@ -20,6 +20,14 @@ export function applyFrame(rooms, { rooms: open, keys = {}, set = [] }) {
   return { rooms: next, changed: [...changed.values()] };
 }
 
+// The frame that turns one state of the rooms into another, or null if they are the same. Scripts then hear only of what differs.
+export function difference(from, to) {
+  const same = (piece, key, value) => from.get(piece)?.has(key) && JSON.stringify(from.get(piece).get(key)) === JSON.stringify(value);
+  const set = [...to].flatMap(([piece, room]) => [...room].filter(([key, value]) => !same(piece, key, value)).map(([key, value]) => [piece, key, value]));
+  const frame = { rooms: [...to.keys()], keys: Object.fromEntries([...to].map(([piece, room]) => [piece, [...room.keys()]])), set };
+  return applyFrame(from, frame).changed.length ? frame : null;
+}
+
 export const snapshot = (rooms) => ({ rooms: [], set: [...rooms].flatMap(([piece, room]) => [...room].map(([key, value]) => [piece, key, value])) });
 
 export function createHub({ say, refuseMs = 100 }) {

@@ -134,6 +134,11 @@ test("a prompt the server refuses is given back with the reason", async () => {
   await type("prompt", "too late");
   assert.equal($("prompt").value, "too late");
   assert.ok($("burnt").textContent.includes(t("full")));
+  $("prompt").value = "";
+  promptAnswer = () => say({ error: "own-prompts" }, 429);
+  await type("prompt", "one too many");
+  assert.equal($("prompt").value, "one too many");
+  assert.ok($("burnt").textContent.includes(t("why-own-prompts")));
   promptAnswer = () => say({ error: "key" }, 400);
   await type("prompt", "odd key");
   assert.equal($("panel").open, true);
@@ -210,6 +215,9 @@ test("someone who loses a piece is told by which prompt, and one click brings it
   answers["/restore"] = () => say({ error: "fast" }, 429);
   await back.onclick();
   assert.ok(notes()[0].textContent.includes(t("too-fast")), "it stays for another try");
+  answers["/restore"] = () => say({ error: "own-pages" }, 409);
+  await notes()[0].children[2].onclick();
+  assert.ok(notes()[0].textContent.includes(t("why-own-pages")), "it says what is in the way, and stays");
   answers["/restore"] = () => say({});
   await notes()[0].children[2].onclick();
   assert.deepEqual(JSON.parse(requests.findLast((r) => r.url.startsWith("/restore")).body), { rev: 60 });
@@ -287,6 +295,9 @@ test("my change that went live shows its cost and a button that asks again with 
   await button().onclick();
   assert.deepEqual(asked(), { again: "a2", provider: "deepseek", model: "deepseek-flash", apiKey: KEY });
   assert.ok(note().textContent.includes(t("too-fast")));
+  promptAnswer = () => say({ error: "own-prompts" }, 429);
+  await button().onclick();
+  assert.ok(note().textContent.includes(t("why-own-prompts")));
   promptAnswer = () => say({ error: "gone" }, 410);
   await button().onclick();
   assert.ok(note().textContent.includes(t("stage-gone")));

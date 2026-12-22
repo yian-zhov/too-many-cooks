@@ -36,7 +36,7 @@ export function createTrials({ page = globalThis, openFrame, load, tell, lend, n
     const draft = await load(id);
     if (!draft) return; // Another tab was faster, or the time is up.
     const { box } = draft;
-    const outcome = await tryPiece(draft, (kind, html, check) => play({ kind, html, check, box })).catch((e) => { if (e !== BROKEN) throw e; return null; });
+    const outcome = await tryPiece(draft, (kind, html, check, next) => play({ kind, html, check, next, box })).catch((e) => { if (e !== BROKEN) throw e; return null; });
     await tell(id, outcome); // null: not tried.
   }
 

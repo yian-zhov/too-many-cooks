@@ -10,11 +10,13 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
 (() => {
   // The real ones, before the clock takes their place. The libraries use what is on the window, so it has to be there.
   const shell = window.parent, say = (m) => shell.postMessage(m, "*"), realNow = performance.now.bind(performance);
-  const errors = [], broke = (e) => errors.push(e);
+  let errors = []; // of the version that runs now
+  const broke = (e) => errors.push(e);
   const clock = createClock({ onError: broke });
   Object.assign(window, clock.names);
   performance.now = clock.now;
   Math.random = clock.random;
+  const dice = createDice(window);
   addEventListener("error", (e) => { broke(e.error ?? e.message); e.preventDefault(); });
   addEventListener("unhandledrejection", (e) => { broke(e.reason); e.preventDefault(); });
   // Without this a WebGL canvas may be empty again when it is looked at.
@@ -28,7 +30,10 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
   const libs = createLibs({ say });
   let loading = 0;
 
-  function open({ html, box: [x, y, w, h], ms }) {
+  // `next` is the version that takes over at the end, `kept` what the one before this left, `end` when the real time is up.
+  function open({ html, next, box, ms }, { kept, end = realNow() + ms } = {}) {
+    const [x, y, w, h] = box;
+    errors = [];
     const outer = Object.assign(document.createElement("div"), { className: "piece" }), el = Object.assign(document.createElement("div"), { className: "inside" });
     outer.style.cssText = `left:${x}%;top:${y}%;width:${w}%;height:${h}%`;
     const root = el.attachShadow({ mode: "open" }), doc = new DOMParser().parseFromString(html, "text/html");
@@ -41,9 +46,9 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
       loading++;
       try { return FIT[name](await libs.open(name), { stops, root, newCanvas }); } finally { loading--; }
     }
-    const names = given(scope, { root, shared: createTrialShared(), use, go() {} });
+    const keeper = createKeep({ dice, before: () => kept ?? new Map() }), shared = createTrialShared();
+    const names = given(scope, { root, shared, keep: keeper.keep, use, go() {} });
 
-    const end = realNow() + ms;
     let rested = realNow();
     async function breathe() {
       await null;
@@ -80,6 +85,13 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
     return {
       code: codes.join("\n"),
       env: {
+        leave: keeper.leave,
+        follow: next && ((left) => {
+          scope.stop();
+          for (const stop of stops.splice(0)) stop();
+          outer.remove();
+          return open({ html: next, box }, { kept: left, end });
+        }),
         AsyncFunction, step: clock.step, breathe, errors, press: key("keydown"), release: key("keyup"), click, picture,
         async idle() { while (loading) { if (realNow() > end) throw SLOW; say({ beat: true }); await turn(); } },
         async run(more, trialHook) {

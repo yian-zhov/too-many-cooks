@@ -3,6 +3,7 @@
 //   AsyncFunction is the one of piece-scope.js. It is handed over, because this file is a module in the main page and a part of the script in the trial page.
 //   step() lets a sixtieth of a second pass. run(more) starts the script with `more` at its end, where it can see the script's variables.
 //   idle() waits for libraries. breathe() lets the browser do other things, and throws SLOW when the real time is used up.
+//   leave(settled) is that of stage-keep.js. follow(kept), if it is there, stops this version and opens the next one, as { env, code }.
 //   picture() is { print, blank }: something that changes with what is shown, and whether every canvas is empty (null without one).
 export const SLOW = "SLOW"; // Says nothing about the piece, only about the device.
 const MOST_SECONDS = 60, SAW = 400, EACH = 300, ERRORS = 5;
@@ -22,10 +23,10 @@ async function pass(env, seconds) {
   }
 }
 
-// Resolves to what the end of the script handed out, or to null if the script never got there.
-async function begin(env, code, check) {
+// Resolves to what the end of the script handed out, or to null if the script never got there. `atEnd` is called at that very moment.
+async function begin(env, code, check, atEnd = () => {}) {
   let inside = null;
-  env.run(hook(code, check), (given) => { inside = given; }).catch((e) => env.errors.push(e));
+  env.run(hook(code, check), (given) => { inside = given; atEnd(); }).catch((e) => env.errors.push(e));
   for (let i = 0; i < 120 && !inside; i++) {
     await env.idle();
     await pass(env, 1 / 60);
@@ -57,6 +58,41 @@ export async function runCheck(env, code, check) {
   }
 }
 
+// The numbers in plain data by their place, such as ".foes.0.x".
+function numbersIn(value, path = "", seen = new Set()) {
+  if (typeof value === "number") return [[path, value]];
+  if (typeof value !== "object" || value === null || seen.has(value)) return [];
+  seen.add(value);
+  return Object.entries(value).flatMap(([key, one]) => numbersIn(one, `${path}.${key}`, seen));
+}
+// Which kept things did not arrive, in words. `left` is what the version before gave, `got` what this one holds at the end of its script,
+// which may have moved everything by one frame.
+export function lostIn(left, got) {
+  const isNew = [...got.keys()].some((name) => !left.has(name));
+  return [...left].flatMap(([name, { first, now }]) => {
+    const called = `keep(${JSON.stringify(name)})`;
+    if (!got.has(name)) return isNew ? [`${called} has another name now, so everyone loses what was in it`] : []; // Taken out on purpose, perhaps.
+    const [was, next, holds] = [first, got.get(name).first, got.get(name).now].map((value) => new Map(numbersIn(value)));
+    const moved = numbersIn(now).filter(([place, n]) => was.has(place) && was.get(place) !== n && next.get(place) === was.get(place));
+    const isBack = ([place, n]) => Math.abs(holds.get(place) - was.get(place)) < Math.abs(holds.get(place) - n);
+    return moved.length && moved.every(isBack) ? [`${called} is put back to its first values when the script starts, so everyone loses what was in it`] : [];
+  });
+}
+
+// The next version takes over, as on the stage. Resolves to what went wrong, or to null if there was no time left for it.
+async function takeOver(env, settled) {
+  try {
+    const { kept } = env.leave(settled), { env: next, code } = env.follow(kept);
+    let lost = [];
+    await begin(next, code, null, () => { lost = lostIn(kept, next.leave(true).kept); });
+    await pass(next, 1);
+    return { errors: [...new Set([...next.errors, ...next.leave(true).errors].map(say))].slice(0, ERRORS), lost };
+  } catch (e) {
+    if (e !== SLOW) throw e;
+    return null;
+  }
+}
+
 // What can be seen of any piece without knowing it: two and a half seconds, the last one with keys held down.
 export async function look(env, code) {
   const inside = await begin(env, code, null);
@@ -74,7 +110,8 @@ export async function look(env, code) {
   const a = await on(0.5), b = await on(1);
   for (const key of ["ArrowRight", "Space"]) env.press(key);
   const c = await on(1);
-  return { errors: [...new Set(env.errors.map(say))].slice(0, ERRORS), first, most, alive: a.print !== b.print || b.print !== c.print, blank: c.blank };
+  const errors = [...new Set([...env.errors, ...env.leave(true).errors].map(say))].slice(0, ERRORS);
+  return { ...(env.follow ? { taken: await takeOver(env, Boolean(inside)) } : {}), errors, first, most, alive: a.print !== b.print || b.print !== c.print, blank: c.blank };
 }
 
 // What is clearly worse than before, in words. `before` is null for a new piece.
@@ -82,21 +119,26 @@ export function compare(before, after) {
   const had = before?.errors ?? [];
   const thrown = after.errors.filter((e) => !had.includes(e)).map((e) => `it throws ${e}`);
   if (!before) return thrown;
+  const { errors = [], lost = [] } = before.taken ?? {}, known = [...had, ...after.errors];
   return [
     ...thrown,
+    ...errors.filter((e) => !known.includes(e)).map((e) => `when it takes over from the version before it throws ${e}`),
+    ...lost,
     ...Object.entries(before.first).filter(([name, n]) => n > 0 && after.most[name] === 0).map(([name, n]) => `the list ${name} had ${n} things in it and is empty now`),
     ...(before.blank === false && after.blank ? ["the canvas was drawn on before and stays empty now"] : []),
     ...(before.alive && !after.alive ? ["something moved before, and now nothing does, with or without keys"] : []),
   ].slice(0, 8);
 }
 
-// The whole trial. `part(kind, html, check)` opens the piece anew and resolves to what runCheck or look says,
+const keeps = (html) => /\bkeep\s*\(/.test(html);
+// The whole trial. `part(kind, html, check, next)` opens the piece anew and resolves to what runCheck or look says,
 // to { hangs: true }, or to null if there is nothing to be told. Resolves to { check, worse }, or to null if nothing came out.
 export async function tryPiece({ html, check, was }, part) {
   const after = await part("look", html);
   if (after?.hangs) return { check: null, worse: ["the browser hangs: something in the code never ends"] };
   const own = check ? await part("check", html, check) : null;
-  const before = was ? await part("look", was) : null;
+  // Once that one has been looked at, this one takes over in the same frame, if both keep something.
+  const before = was ? await part("look", was, undefined, keeps(was) && keeps(html) ? html : undefined) : null;
   const known = after && (!was || (before && !before.hangs));
   if (!own && !known) return null;
   // A check that is just as happy with the version the visitor complained about cannot fail.
