@@ -1,6 +1,8 @@
 // Turns the page to past moments. Only the newest call gets an answer: earlier ones are aborted and get null.
 // forget() throws away what the viewer holds, and the answer that is on its way.
-// load(rev, page, from, signal) resolves to pieces, where one the viewer already holds from moment `from` is just { rev }.
+// load(rev, page, from, signal) resolves to pieces, where one the viewer already holds from moment `from` is just { rev }, or { rev, box, placed } if it lay elsewhere.
+import { filledIn } from "./place.js";
+
 export function createPager(load) {
   let latest = new AbortController();
   const NOTHING = { rev: null, page: null, pieces: [] };
@@ -14,7 +16,7 @@ export function createPager(load) {
     try {
       const moments = await Promise.all(revs.map((rev) => load(rev, page, from, mine.signal)));
       if (mine.signal.aborted) return null;
-      const full = moments.map((moment) => moment.map((p) => (p.name ? p : known.get(p.rev))));
+      const full = moments.map((moment) => moment.map((p) => filledIn(p, known)));
       if (revs.length) held = { rev: revs.at(-1), page, pieces: full.at(-1) };
       return full;
     } catch (e) {

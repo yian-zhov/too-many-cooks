@@ -76,7 +76,7 @@ function drawItem() {
   $("facts").textContent = facts(item);
   $("actions").replaceChildren(...actions(item, (action) => act({ kind, id }, action, "title")));
   $("show").hidden = $("warning").hidden = !canShow(item);
-  $("no-preview").hidden = canShow(item);
+  $("no-preview").hidden = canShow(item) || Boolean(item.moved?.length);
   const does = {
     open: (version) => open({ kind: "job", id: version }),
     act: (version, action) => act({ kind: "job", id: version }, action, versionId(version)),

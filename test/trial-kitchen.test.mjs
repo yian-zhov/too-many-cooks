@@ -37,6 +37,12 @@ test("a change that holds goes live at once, and its check goes nowhere", async 
   assert.equal(/SECRETCHECK|3 of 3/.test(JSON.stringify(world.events)), false);
 });
 
+test("a change is tried under the theme of its page", async (t) => {
+  const THEME = { name: "@theme", box: [0, 0, 100, 100], html: "<style>b{color:red}</style>", author: "bob", prompt: "red" };
+  assert.equal((await cook(t, [`{}\n<b>new</b>${CHECK}`], [YES], { start: [...PIECE, THEME] })).drafts[0].theme, THEME.html);
+  assert.equal("theme" in (await cook(t, [`{}\n<b>new</b>${CHECK}`], [YES])).drafts[0], false);
+});
+
 test("what did not hold goes back once with what was seen, and then it lands whatever comes out", async (t) => {
   const again = await cook(t, [`{}\n<b>a</b>${CHECK}`, `{}\n<b>b</b>${CHECK}`], [NO, YES]);
   const { fix, plan } = again.orders[1];

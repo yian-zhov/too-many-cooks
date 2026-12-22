@@ -1,5 +1,5 @@
 // Live updates for every open page. Prompts and votes go first; shared data gets what its budget allows.
-import { HOME } from "../public/place.js";
+import { HOME, NAME } from "../public/place.js";
 import { createPress, GZIP_START } from "./press.mjs";
 import { LIMITS } from "./shared.mjs";
 import { createVersion } from "./version.mjs";
@@ -99,7 +99,7 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
 
   // The version of each piece on a page, by name. Those of `last` are kept, and `last` itself if nothing has changed.
   function versionsOn(page, last) {
-    const pieces = Object.values(world.pieces).filter((p) => p.page === page), stays = (p) => last?.get(p.name)?.rev === p.rev;
+    const pieces = Object.values(world.pieces).filter((p) => p.page === page), stays = ({ name, rev, placed }) => last?.has(name) && last.get(name).rev === rev && last.get(name).placed === placed;
     if (last?.size === pieces.length && pieces.every(stays)) return last;
     return new Map(pieces.map((p) => [p.name, stays(p) ? last.get(p.name) : createVersion(p)]));
   }
@@ -142,7 +142,7 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
     views = new Map();
     for (const { page } of viewers.values()) {
       if (views.has(page)) continue;
-      const writing = all.filter((j) => isWriting(j) && j.page === page).slice(0, PREVIEWS);
+      const writing = all.filter((j) => isWriting(j) && j.page === page && NAME.test(j.target)).slice(0, PREVIEWS); // Moves and themes have nothing to show yet.
       const now = {
         rev, jobs, pages: crowd.pages,
         fields: { order, page: JSON.stringify(page), ...common, here: JSON.stringify(crowd.here(page)), duels: JSON.stringify(duels.filter((d) => d.page === page)), previews: JSON.stringify(writing.map((j) => ({ id: j.id, run: j.id, name: j.target, box: j.box }))) },

@@ -41,8 +41,8 @@ test("every case starts from a page the site could have, and ids are unique", ()
   for (const cases of [TRIAGE_CASES, TURN_CASES]) assert.equal(new Set(cases.map((c) => c.id)).size, cases.length);
   for (const { id, start, target, steps, action } of [...TRIAGE_CASES, ...TURN_CASES]) {
     const { pieces } = createWorld({ history: eventsOf(start) });
-    for (const name of [target, ...(steps ?? []).map((s) => s.target)].filter((n) => n && ![NEW, "*"].includes(n) && (n !== "effects" || action === "remove"))) assert.ok(pieces[`home/${name}`], `${id} ${name}`);
+    for (const name of [target, ...(steps ?? []).map((s) => s.target)].filter((n) => n && ![NEW, "*"].includes(n) && (!["effects", "@theme"].includes(n) || action === "remove"))) assert.ok(pieces[`home/${name}`], `${id} ${name}`);
   }
   assert.ok(FULL.find((p) => p.name === MILK).html.includes("买牛奶"));
-  assert.deepEqual([TRIAGE_CASES.filter((c) => c.think).length, TRIAGE_CASES.length], [17, 49]);
+  assert.deepEqual([TRIAGE_CASES.filter((c) => c.think).length, TRIAGE_CASES.length], [17, 59]);
 });

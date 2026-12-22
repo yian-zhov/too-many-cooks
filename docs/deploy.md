@@ -297,6 +297,8 @@ docker compose up -d
 
 If the old version does not start, because the new one has changed the files, restore the backup you made before the upgrade. What people did since then is lost.
 
+This is so for any version from before pieces could be moved: it stops at the start with `TypeError: Cannot read properties of undefined (reading 'page')` if anyone has moved a piece since the upgrade (`grep -c '"t":"move"' events.jsonl` in the data volume counts them). If there are only themes in the log it does start, but shows each as an empty piece over the whole page that catches the clicks: remove the theme before you go back, or restore the backup.
+
 ## Security
 
 **The way out.** `app` has no internet. Its requests go through `egress`, which opens connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, port 443, and to nothing else. The list comes from the menu of models in `server/cook-model.mjs`. If the crowd's server code ever breaks out of its engine, it finds no internal network and no cloud metadata address. It could still talk to those two providers.

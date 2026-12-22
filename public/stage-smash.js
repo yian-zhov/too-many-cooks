@@ -35,6 +35,7 @@ function silence(el) {
 
 function copyInto(host, root, pictures) {
   const shadow = host.attachShadow({ mode: "open" });
+  shadow.adoptedStyleSheets = root.adoptedStyleSheets;
   shadow.append(...[...root.childNodes].map((node) => node.cloneNode(true)));
   const canvases = [...pictures];
   for (const el of [...shadow.querySelectorAll("*")]) {

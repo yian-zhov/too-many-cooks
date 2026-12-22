@@ -80,7 +80,7 @@ test("over HTTP it is 429 own-prompts, for a prompt and for thinking again", { t
   const waiting = [];
   const { baseUrl } = await fakeModel(t, async (res, { body }) => {
     if (promptOf(body).startsWith("slow") && stepOf(body) === "plan") await new Promise((go) => waiting.push(go));
-    res.end((stepOf(body) === "plan" ? plan({ target: "cat" }) : delta("{}\nx")) + ending({ prompt_tokens: 1, total_tokens: 2 }));
+    res.end((stepOf(body) === "plan" ? plan({ target: "cat" }) : delta(`{}\n${promptOf(body)}`)) + ending({ prompt_tokens: 1, total_tokens: 2 }));
   });
   const site = createSite(), dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));

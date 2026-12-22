@@ -77,7 +77,7 @@ test("exit 15: a plan from another page that still picks it is not followed", as
 });
 
 test("exit 15: no later request holds a word of it, not even the second try of a prompt that began before", async () => {
-  const s = setup({ plan: { target: "good" }, answers: ["{}\n<script>let x = ;</script>", "{}\nfine", "{}\nfine"] }), gate = Promise.withResolvers();
+  const s = setup({ plan: { target: "good" }, answers: ["{}\n<script>let x = ;</script>", "{}\nfine", "{}\nbetter"] }), gate = Promise.withResolvers();
   s.gates.write = gate.promise;
   s.k.submit("p", "bob", s.cook);
   await until(() => s.sent.length === 2);

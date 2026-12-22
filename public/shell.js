@@ -5,7 +5,7 @@ import { createEntered } from "./entered.js";
 import { createFeed } from "./feed.js";
 import { createFx } from "./fx.js";
 import { createWords, translatePage } from "./i18n.js";
-import { HOME, NAME, nameOf, pageOf, pathOf } from "./place.js";
+import { HOME, NAME, nameOf, pageOf, pathOf, THEME } from "./place.js";
 import { createPlaces } from "./places.js";
 import { createKeys } from "./keys.js";
 import { createLibrary } from "./libs.js";
@@ -155,7 +155,8 @@ function paint() {
   $("fx").classList.toggle("off", replay.open);
   $("replay").textContent = t(replay.open ? "back" : "replay");
   $("replay").classList.toggle("hot", replay.open);
-  $("hello").hidden = view ? view.pieces.length + view.after.length > 0 : pieces.length > 0 || state.previews.length > 0;
+  const isThing = ({ name }) => name !== THEME;
+  $("hello").hidden = view ? [...view.pieces, ...view.after].some(isThing) : pieces.some(isThing) || state.previews.length > 0;
   $("hello").textContent = t(page === HOME ? "hello" : "page-empty");
   if (!ready || (!page && !view)) return;
   const now = view ? null : steady(page, pieces);

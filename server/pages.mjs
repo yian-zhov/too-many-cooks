@@ -2,7 +2,7 @@
 // gives up a piece when the whole site is full. A page exists as long as it has pieces; home always does and belongs to everyone.
 // A person is { author, key }: a browser's public id, and the mark of the API key it paid with, or null. Whoever has either in common
 // is taken for the same person, so a new browser id alone gains nothing. Marks are kept in memory only, see createKeyMark.
-import { HOME } from "../public/place.js";
+import { HOME, THEME } from "../public/place.js";
 
 // Pages that only their maker has changed. Three is room to try things; whoever wants more needs one other person to join in on one.
 export const MOST_OWN = 3;
@@ -26,7 +26,7 @@ export const NO_PAGES = { pages: new Map(), opened: [] };
 export function followPages({ pages, opened }, e, pieces, keyOf) {
   const live = new Set(Object.values(pieces).map((p) => p.page)), name = e.piece?.page ?? e.page;
   const kept = new Map([...pages].filter(([page]) => live.has(page)));
-  if (!["put", "remove"].includes(e.t) || !live.has(name)) return { pages: kept, opened };
+  if (!["put", "remove", "move"].includes(e.t) || !live.has(name)) return { pages: kept, opened };
   const had = kept.get(name), { author, jobId } = e.piece ?? e;
   if (had && e.why) return { pages: kept, opened }; // The site's own doing.
   const person = { author, key: keyOf(jobId) };
@@ -47,7 +47,7 @@ export function refusalOf({ pages, opened }, person, page, { underWay, now, hasR
   return hasRoom() ? null : "site-full";
 }
 
-const APART = new Set(["background", "effects"]);
+const APART = new Set(["background", "effects", THEME]);
 export const thingsIn = (list) => list.filter((p) => !APART.has(p.name));
 export const oldestOf = (list) => list.toSorted((a, b) => a.at - b.at || a.rev - b.rev)[0];
 

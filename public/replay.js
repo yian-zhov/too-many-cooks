@@ -1,7 +1,7 @@
 // Past moments: the timeline with its marks, before and after, and the whole story in half a minute.
 import { createPager } from "./pager.js";
-import { nameOf } from "./place.js";
-import { changedNames, kindOf, pickMarks, planSteps, tell } from "./timeline.js";
+import { nameOf, THEME } from "./place.js";
+import { changedNames, kindOf, pickMarks, planSteps, sayName, tell } from "./timeline.js";
 
 const MARK_PX = 26, THUMB_PX = 22, DRAG_MS = 60;
 
@@ -40,11 +40,12 @@ export function createReplay({ $, here, words, getJson, onView, onSplit, transla
 
   function notice(key) { what.textContent = t(key); what.dataset.kind = ""; prompt.textContent = when.textContent = ""; offer(null); }
 
-  // Code that was taken down is not sent. A sign stands in its place.
+  // Code that was taken down is not sent. A sign stands in its place, but not for a theme, which would dress every piece as one.
   function shown(p) {
     if (!p.down) return p;
+    if (p.name === THEME) return { ...p, html: "" };
     const sign = document.createElement("p");
-    sign.textContent = `🚫 ${p.name}`;
+    sign.textContent = `🚫 ${sayName(p.name, t)}`;
     return { ...p, html: `<style>:host{display:grid;place-items:center;outline:3px dashed #0b0b0f;outline-offset:-3px;background:#fffc}p{margin:0;padding:.5em 1em;border-radius:99px;background:#0b0b0f;color:#c6ff00;font:800 14px system-ui}</style>${sign.outerHTML}` };
   }
 

@@ -39,13 +39,13 @@ export function createTrials({ isHere, limitMs = TRIAL_MS }) {
 
   return {
     // Resolves to what readTrial says, or to null: nobody is there, nothing came in time, or `signal` says that it is off.
-    ask({ jobId, author, html, check, was, box, signal }) {
+    ask({ jobId, author, html, check, was, box, theme, signal }) {
       if (!isHere(author)) return Promise.resolve(null);
       return new Promise((resolve) => {
         const done = (result) => { clearTimeout(alarm); waiting.delete(jobId); resolve(result); };
         const alarm = setTimeout(() => done(null), limitMs);
         signal?.addEventListener("abort", () => done(null), { once: true });
-        waiting.set(jobId, { author, draft: { html, check, was, box }, done });
+        waiting.set(jobId, { author, draft: { html, check, was, box, ...(theme && { theme }) }, done });
       });
     },
     draftFor(author, jobId) {

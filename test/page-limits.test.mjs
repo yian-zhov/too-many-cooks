@@ -190,7 +190,7 @@ function kitchen() {
   const world = createWorld(), k = createKitchen({ world, burners: 9 }), steps = [];
   const cook = (fields) => ({
     async triage({ onUsage }) { steps.push("plan"); onUsage({ usd: 0.001 }); return planText({ target: "cat", ...fields }); },
-    async* write() { steps.push("write"); yield `{}\n${fields?.html ?? "x"}`; },
+    async* write() { steps.push("write"); yield `{}\n${fields?.html ?? `x${++n}`}`; },
   });
   const done = (id) => until(() => { const j = k.jobs.find((one) => one.id === id); return ["live", "failed", "gone"].includes(j.stage); });
   const ask = async (author, page, fields, key = null) => { const id = k.submit("p", author, cook(fields), page, null, key); await done(id); return k.jobs.find((j) => j.id === id); };

@@ -42,6 +42,7 @@ export function createDesk({ world, kitchen, pack, data, reactions, reports, pac
   }
 
   const placesOf = (events) => [...new Map(events.filter((e) => e.t === "put").map((e) => [idOfEvent(e), e.piece])).entries()];
+  const movedBy = (events) => [...new Set(events.filter((e) => e.t === "move").flatMap((e) => Object.keys(e.boxes)))];
   const isLive = (id, job) => world.pieces[id]?.jobId === job;
 
   // Other versions of the same pieces, the newest first: a later one may still hold what this one was reported for, and is taken down by itself.
@@ -62,10 +63,11 @@ export function createDesk({ world, kitchen, pack, data, reactions, reports, pac
     if (!KINDS.has(kind) || !find(kind, id)) return null;
     const about = reports.of(kind, id), notes = about.reports.filter((r) => r.note);
     if (kind === "sticker") return { ...row(about), notes, art: JSON.parse(pack.kept(id).text) };
-    const places = placesOf(eventsOf(id)), piece = places[0]?.[1];
+    const events = eventsOf(id), places = placesOf(events), piece = places[0]?.[1];
     return {
       ...row(about), notes, html: piece?.html ?? null, code: piece?.code ?? "",
       pieces: places.map(([place, { page, name, box, rev }]) => ({ page, name, box, rev, live: isLive(place, id) })),
+      moved: movedBy(events), // names of pieces, if the prompt moved some
       data: places.flatMap(([place]) => data.dataOf(place, id).map(([key, json]) => [place, key, json])),
       versions: versionsOf(id, new Set(places.map(([place]) => place))),
     };

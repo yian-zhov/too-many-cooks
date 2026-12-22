@@ -2,6 +2,10 @@
 
 One web page, one AI button, and everyone changes the same page at the same time.
 
+![A visitor types one sentence into a guestbook while nine others repaint the wall, change the letters, the send button, the dumplings on a turning plate and the timer, swap left and right, and let it rain dumplings. The sentence is never interrupted.](docs/film.webp)
+
+<sub>The answers of the model were written beforehand; everything else really happened as you see it. See [The film](#the-film).</sub>
+
 - Type what you want changed. Your prompt becomes a comet that moves as it is queued, planned, written and served.
 - Prompts about different things land side by side. Prompts about the same thing go live at once too, whoever made it. If two were written at the same time, both changes stay, and where they meet the later one wins, there alone. If they cannot run together even after a second answer, the later one takes the whole piece. On the screen a piece changes at most once in two seconds, and then to its newest version. Only wiping a page that is not empty is put to the room, in a 15-second vote. A tie wipes it.
 - Whoever loses a piece to someone else's prompt is told, and gets it back with one click, without a key. Whoever has only some changes covered is told in how many places, also if it was by a prompt of their own; the click then brings back their whole version. Two people who change the same piece back and forth see which round it is; ten quiet minutes end the count.
@@ -26,7 +30,7 @@ DEMO=1 npm start     # no keys: a demo cook answers
 npm test
 ```
 
-The demo cook has a few canned dishes. It uses no network and costs nothing. Try `下雨`, `来一只猫`, `背景改成红色`, `guestbook`, `score` (a game for everyone who is watching), `shop` (a second page), `door` (a way there), `3d`, `physics`, `disco` or `gravity` (effects on the whole page), or `死循环` to hang the stage on purpose.
+The demo cook has a few canned dishes. It uses no network and costs nothing. Try `下雨`, `来一只猫`, `背景改成红色`, `guestbook`, `score` (a game for everyone who is watching), `shop` (a second page), `door` (a way there), `3d`, `physics`, `disco` or `gravity` (effects on the whole page), `three columns` (moves everything), `theme` (one look for all pieces), or `死循环` to hang the stage on purpose. The same words make the same dish, so asking twice changes nothing and says so.
 
 By default the stage lives on `http://s<number>.localhost:4747`, so the browser has to resolve `*.localhost` to the local machine.
 
@@ -38,7 +42,7 @@ To put it on the internet with Docker and HTTPS, follow [docs/deploy.md](docs/de
 
 The site has pages, each at its own address: `/` is `home`, and `/p/shop` is `shop`. A page exists as long as it has pieces. A prompt changes the page its player is on, unless it names another.
 
-A page holds 24 pieces besides its background, and 200,000 characters of code. Beyond that its oldest piece sinks. Event logs written before there were pages do not load.
+A page holds 24 pieces besides its background, effects and theme, and 200,000 characters of code. Beyond that its oldest piece sinks. Event logs written before there were pages do not load. Older logs load as they are, but a version from before pieces could be moved does not start on a log with a move in it; see [going back](docs/deploy.md#go-back-to-the-version-before).
 
 ### Room for everyone
 
@@ -108,6 +112,25 @@ A piece named `effects` changes its whole page. There is one per page, and it is
 - It is not in a shadow root. Its `<style>` applies to `.page`, which holds everything, and to `.piece`, one for each piece, with its name in `data-name`. Its other HTML lies over the page.
 - Its script also gets `page` and `pieces()`, the outer elements of the pieces that are there now.
 - When it goes, those outer elements are thrown away and new ones take over the running pieces. What a script changed inside a piece, or on `document` some other way, is not undone.
+- It cannot be shown by halves. A comparison shows the side that has more of the screen.
+
+## Moving things
+
+A prompt such as "put everything into three columns" or "the cat to the left" moves pieces and does nothing else. The model is shown where things lie, never their code, and answers with new boxes.
+
+- The pieces glide to their new places. Their scripts go on, and so do typing, focus, timers and 3D. For people who have asked their system for less motion the pieces are there at once.
+- However many pieces it moves, it is one change: one line in the list, one step in the replay, and a comparison shows both places.
+- A move does not make a piece yours. Its author, its code and its version stay as they were.
+- Whoever made one of the pieces is told, and one click takes the whole move back, except where something has been moved again since. Then the move before it holds again, and can be taken back as well. The mover can put the layout back from "My work".
+- If a move and a change of the same piece are made at the same time, both stay.
+
+## The theme
+
+A prompt such as "make every button pixel art" writes the page's theme: one style sheet for the insides of all its pieces, also of those that are made later. There is one per page. It is a piece named `@theme` in the list of changes, so it can be replaced, removed, compared, reported and brought back like any other, and no script starts again when it changes.
+
+- It comes after a piece's own `<style>`, so where both say something with the same weight, the theme wins. A more specific rule, an inline style or `!important` in the piece is stronger.
+- It cannot reach what is drawn on a canvas, nor the `effects`. A script that sets `root.adoptedStyleSheets` itself takes the theme off its piece.
+- It loads nothing, moves nothing, and on a piece as a whole it may only set fonts, text, color and variables. [server/theme.mjs](server/theme.mjs) checks that.
 - It cannot be shown by halves. A comparison shows the side that has more of the screen.
 
 ## Reactions
@@ -186,10 +209,12 @@ A script, what it resumes after an `await`, its answers and news from `shared`, 
 
 `POST /restore?me=...` with `{"rev": 12}` puts back the version that change 12 made, if the same person wrote it, and `"page"` puts it on another page. It lands like any other change: it is live at once, is in the history and starts its server code. Each person has 26 at once and one more every two seconds. The data it shared comes back too, unless it was dropped for space, and the data of the piece it replaces is sealed in its turn. On another page it is a copy, which starts without data.
 
+With the number of a move it puts the mover's layout back, or, for anyone whose piece it moved, takes the move back; see [Moving things](#moving-things).
+
 | Answer | Meaning |
 | --- | --- |
 | 403 `author` | Someone else wrote it |
-| 404 `rev` | That change made no version |
+| 404 `rev` | That change made no version and moved nothing |
 | 409 `live` | It is there already |
 | 410 `down` | It hung browsers and was taken down |
 | 429 `fast` | Too many at once |
@@ -224,9 +249,16 @@ Each prompt takes two calls of the model, and a third if the answer cannot be us
 1. **Plan.** A cheap call without deep thinking sees a list of the pieces and what this visitor asked for lately. It says which piece the request is about, what kind of change it is, and whether the writer has to think.
 2. **Write.** The model sees the whole code of that one piece, its notes, the earlier requests about it and the errors its script threw in its author's browser. Of the rest of the page it sees one line for each piece, and at most three other pieces' code if the plan asks for them. It answers with edits ("find this, put that") or with whole new code.
 3. **Try.** What was written with thought is played before it goes live, in hidden sandboxed frames in its author's browser: up to four parts of at most 4 seconds, with a clock turned by hand and an empty `shared`. The model writes a check for its own change, which returns whether it holds and what it saw. The old version is played as well: a check that is content with that one too counts for nothing, and new errors, emptied lists, an empty canvas or a picture that has stopped are noticed without any check. The effects are not tried.
-4. **Mend.** An edit that does not match, a script that does not compile, server code that fails or a change that did not hold goes back once, with what was wrong. After that it goes live whatever comes out, and its author reads what was seen. If only the check was no good, a new check is enough and the code stays as it is.
+4. **Mend.** An edit that does not match, an answer that leaves code and place exactly as they were, a script that does not compile, server code that fails or a change that did not hold goes back once, with what was wrong. After that it goes live whatever comes out, and its author reads what was seen. If only the check was no good, a new check is enough and the code stays as it is.
 
-If someone else has changed the piece since the model was shown it, the two changes are put together, and the result is compiled, measured, tried and played like new code. If it does not run, that counts as an answer that cannot be used: the model gets the newest code and what was wrong. If the piece changes while the mixture is played, it is played once more with the newest version; after that it goes live as "Not tried out" unless it failed.
+If neither answer can be used, nothing goes live and the prompt fails with one of these. The last answer decides:
+
+| Reason | What the player reads |
+| --- | --- |
+| `code` | The code it wrote does not run |
+| `same` | It is like that already, nothing changed. Try other words. |
+
+If someone else has changed the piece since the model was shown it, the two changes are put together, and the result is compiled, measured, tried and played like new code. If it does not run, that counts as an answer that cannot be used: the model gets the newest code, where the piece lies now, and what was wrong. If that does not help either, the later change takes the whole piece, which stays where it lies unless the change has moved it. If the piece changes while the mixture is played, it is played once more with the newest version; after that it goes live as "Not tried out" unless it failed.
 
 One prompt gets at most two answers, whatever was wrong, and 8 minutes for them. If its author has left or the browser says nothing for 25 seconds, the change goes live and is marked "Not tried out". The check never goes live; it and what was seen are told to nobody but the author and the model. The browser fetches a draft from `GET /draft` and answers with `POST /tried`; only the author can do either.
 
@@ -246,9 +278,10 @@ node tools/eval-judge.mjs < edit.jsonl
 
 | Suite | What it asks | What counts |
 | --- | --- | --- |
-| `triage` | 49 requests in the words people use; only the plan | Should think and did not, should not and did, the right piece |
+| `triage` | 59 requests in the words people use; only the plan | Should think and did not, should not and did, the right piece |
 | `edit` | 14 stories: 10 go on from a real game and a full page, 4 (`keep-...`) change a script whose state has to go on | A simulated player tries the result: do 80 % of the living mushrooms walk 24 pixels in ten seconds, does the player get on and jump? |
 | `new` | 29 single requests, most of them for something new | The answer can be read, compiles, and its server code runs |
+| `page` | 3 requests to move things and 3 for a theme | Read off the boxes and the style sheet: nothing overlaps or reaches over the edge, what was asked for is where it should be, the theme passes the site's own check and has the rules asked for, and nothing else has changed. Whether it is beautiful is for you to say |
 | `sticker` | 10 stickers in Chinese and English | The drawing is let into the pack; otherwise what it was refused for |
 
 - `--cases id,id`, `--repeat n` and `--effort low|medium|high|max` narrow or widen a run. Results are one line of JSON each, so those of several runs can be joined with `cat`.
@@ -286,7 +319,7 @@ With the server running in demo mode (`DEMO=1`), because the crowd has no keys:
 npm run crowd -- 200 200 100     # viewers, prompts, players
 ```
 
-It prints the answer codes, the slowest answer, the traffic per viewer, how long a change takes to reach a viewer and the longest gap between updates. `SHELL_ORIGIN` points it at another address, and `HOLD_MS` (default `15000`) sets how long it keeps watching. Players are optional and flood the shared data of the score game. The prompts really change the page.
+It prints the answer codes, the slowest answer, the traffic per viewer, how long a change takes to reach a viewer and the longest gap between updates. `SHELL_ORIGIN` points it at another address, and `HOLD_MS` (default `15000`) sets how long it keeps watching. Players are optional and flood the shared data of the score game. The prompts really change the page. After the first eight, each has a number of its own, because a dish that is there already is no change.
 
 For reactions, everyone on one page and all throwing:
 
@@ -327,6 +360,16 @@ When the site is upgraded with 2,000 pages open, they all load themselves again.
 
 Chrome drew 120 frames a second under the reactions, the slowest in 9 ms; with its CPU slowed down six times, 86 a second, the slowest in 21 ms.
 
+## The film
+
+`tools/film.mjs` films somebody who types one sentence into a guestbook while nine others change the colors, the letters, the button, the 3D plate, the clock and the layout around it, and the last one makes it rain dumplings. **The answers of the model were written beforehand**, in `tools/film/pieces.mjs`, so it costs nothing. All else happens as it is seen: the real server, ten browser identities, no cuts, and every picture at the time it was taken. The nine have asked their browsers for less motion, which spares the machine.
+
+```sh
+node tools/film.mjs out     # needs Playwright with Chromium, and ffmpeg with libx264 for film.mp4
+```
+
+It is a test, too. It fails, and makes no `film.mp4`, unless the characters typed are the characters sent, the focus was never lost, the clock and the plate never jumped, all nine changes are in the history and stayed live, and no page had an error. A slow or busy machine fails it.
+
 ## Memory
 
 The server code of pieces runs in a process of its own. It took 64 MB with 1 such piece, 71 MB with 21, and 513 MB with 40, the most the site allows, when all of them had filled their memory. Plan for that on top of the main process.
@@ -340,6 +383,8 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/pages.mjs` | Who has changed and opened which pages, who may open one more, what sinks when the site is full, and how many prompts one person may have under way |
 | `server/blame.mjs` | Whose script a version runs, and what was taken down for hanging or breaking |
 | `server/landing.mjs`, `server/mix.mjs`, `server/merge.mjs` | Bringing together changes to one piece that were made at the same time |
+| `server/moves.mjs` | Reads what the model answers when a prompt only moves things |
+| `server/theme.mjs`, `server/outline.mjs` | What a page's theme may hold, and what its writer is told of the pieces instead of their code |
 | `server/history.mjs` | The list of changes, and the page at any past moment |
 | `server/tugs.mjs` | Counts the rounds when two people change one piece back and forth |
 | `server/shared.mjs` | The data pieces share, and its limits |
@@ -392,6 +437,8 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/stage.html` | Draws the pieces and the effects, and runs the crowd's code |
 | `public/stage-turns.js` | One script at a time, so the shell knows whose code hangs |
 | `public/stage-smash.js` | The old version breaking apart |
+| `public/stage-glide.js` | A moved piece gliding to its new place |
+| `public/stage-skin.js` | The theme of a page, as one style sheet that all its pieces share |
 | `public/stage-morph.js` | Changes a running piece in place when its script and its elements stay the same |
 | `public/stage-handover.js` | When the script has to start again: finds the elements that both versions have, hands over what the visitor did in them, and shows the new version once it has drawn |
 | `public/stage-keep.js` | `keep(name, init)`, which carries a script's state over to its next version |
@@ -406,8 +453,9 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/sticker-film.js`, `public/sticker-sheets.js` | The pictures of one round, and the sheets the canvas draws from |
 | `tools/react-crowd.mjs`, `tools/load-probe.mjs` | The load test for reactions |
 | `tools/crowd.mjs` | The load test |
+| `tools/film.mjs`, `tools/film/` | The film, and what it checks |
 | `tools/eval-run.mjs`, `tools/eval-judge.mjs` | Asking real models, and judging what they made |
-| `tools/eval-suites.mjs`, `tools/eval-cases.mjs`, `tools/eval-triage-cases.mjs`, `tools/eval-turn-cases.mjs`, `tools/eval-keep-cases.mjs`, `tools/eval-sticker-cases.mjs`, `tools/eval-scenes.mjs`, `tools/fixtures/` | What the eval asks, and the pages it starts from |
+| `tools/eval-suites.mjs`, `tools/eval-cases.mjs`, `tools/eval-triage-cases.mjs`, `tools/eval-turn-cases.mjs`, `tools/eval-keep-cases.mjs`, `tools/eval-page-cases.mjs`, `tools/eval-sticker-cases.mjs`, `tools/eval-scenes.mjs`, `tools/fixtures/` | What the eval asks, and the pages it starts from |
 | `tools/eval-checks.mjs`, `tools/play.mjs`, `tools/play-worker.mjs` | What a good answer has to show, and the simulated player |
 | `test/` | Unit tests |
 

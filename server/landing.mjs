@@ -1,7 +1,7 @@
 // How a change gets onto the page when others may have changed the same piece since it began.
 // What it left alone stays as it is live, what it touched becomes new. For each piece one change lands after the other.
 import { idOf } from "../public/place.js";
-import { mergeText } from "./merge.mjs";
+import { mergeBox, mergeText } from "./merge.mjs";
 import { sourceOf } from "./edits.mjs";
 import { mixOf, versionsSince } from "./mix.mjs";
 
@@ -13,8 +13,9 @@ export function createLanding({ world, fault }) {
   const nextTurn = () => (turns = turns.then(() => new Promise((resolve) => { setImmediate(resolve); })));
 
   const placeOf = ({ page, target }) => idOf(page, target);
-  // Whether the piece is still as it was then. It may not be there at all.
-  const isStill = (place, live) => world.pieces[place]?.rev === live?.rev;
+  // Whether the piece still has the code it had then. It may not be there at all, and it may have been moved.
+  const isSameCode = (place, live) => world.pieces[place]?.rev === live?.rev;
+  const isStill = (place, live) => isSameCode(place, live) && world.pieces[place]?.placed === live?.placed;
 
   // Whose change stood at each overlap: that of the first version that already had there what is live now.
   async function ownersOf(overlaps, versions, { base, patch }) {
@@ -35,7 +36,8 @@ export function createLanding({ world, fault }) {
     for (;;) {
       signal.throwIfAborted();
       const live = world.pieces[place];
-      if (!live || !base || live.rev === base.rev) return { patch, live };
+      if (!live || !base) return { patch, live };
+      if (live.rev === base.rev) return { patch: live.placed === base.placed ? patch : { ...patch, box: mergeBox(base.box, live.box, patch.box) }, live }; // At most it was moved.
       await nextTurn();
       signal.throwIfAborted();
       if (!isStill(place, live)) continue;
@@ -57,17 +59,18 @@ export function createLanding({ world, fault }) {
 
   // Brings a change to the page: `put({ patch, base, mixed })` does it, at once. `base` is a rev or null.
   // Resolves to { error, live } if it does not go together with what is live, unless `last`: then nobody is left to put it right, and the
-  // change takes the whole piece. That is a rule of the game, and whoever loses the piece is told and can take it back.
+  // change takes the whole piece, which stays where it lies unless the change has moved it. That is a rule of the game, and whoever loses the
+  // piece is told and can take it back.
   const land = (change, { last, put }) => inLine(placeOf(change.patch), async () => {
     for (;;) {
       const { error, live, patch = change.patch, mixed } = await fit(change);
       change.signal.throwIfAborted();
       if (!isStill(placeOf(patch), live)) continue;
       if (error && !last) return { error, live };
-      put({ patch, base: change.base?.rev ?? null, ...(mixed && { mixed }) });
+      put({ patch: error ? { ...patch, box: mergeBox(change.base.box, live.box, patch.box) } : patch, base: change.base?.rev ?? null, ...(mixed && { mixed }) });
       return {};
     }
   });
 
-  return { fit, land, isStill };
+  return { fit, land, isSameCode };
 }

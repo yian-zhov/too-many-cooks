@@ -51,7 +51,7 @@ test("the viewer's order of preference decides", () => {
 
 test("every code the server can send has words, and every kind of change its own", () => {
   const duel = { votes: { a: 2, b: 1 }, won: "a" };
-  const kinds = [{ t: "put", fresh: true }, { t: "put" }, { t: "remove" }, { t: "remove", why: "sunk" }, { t: "remove", why: "quarantine" }, { t: "put", why: "quarantine" }, { t: "put", back: true }, { t: "wipe" }, { t: "wipe", duel }, { t: "held", duel }, { t: "put", down: true }, { t: "takedown" }, { t: "allow" }];
+  const kinds = [{ t: "put", fresh: true }, { t: "put" }, { t: "remove" }, { t: "remove", why: "sunk" }, { t: "remove", why: "quarantine" }, { t: "put", why: "quarantine" }, { t: "put", back: true }, { t: "wipe" }, { t: "wipe", duel }, { t: "held", duel }, { t: "put", down: true }, { t: "takedown" }, { t: "allow" }, { t: "move", n: 1 }, { t: "move", name: "*", n: 3 }, { t: "move", n: 1, undo: 4 }];
   for (const lang of LANGUAGES) {
     for (const code of [...STAGES.map((s) => `stage-${s}`), ...FAILURES.map((f) => `why-${f}`)]) assert.ok(TABLES[lang][code], `${lang} ${code}`);
     const said = kinds.map((k) => tell({ rev: 1, name: "cat", ...k }, words(lang).t));

@@ -2,22 +2,33 @@
 // Pieces are kept by id, which is "page/name". Whoever comes last changes a piece, at once. Only wiping a whole page is put to the room, in what the code calls a duel.
 import { idOf } from "../public/place.js";
 import { applyBad, isBad, NOTHING_BAD, runOf } from "./blame.mjs";
+import { mergeBox } from "./merge.mjs";
 import { followPages, NO_PAGES, oldestOf, refusalOf, spareFor, thingsIn } from "./pages.mjs";
 import { LIMITS } from "./sandbox/limits.mjs";
 import { applyDown, downIn } from "./takedown.mjs";
 
 export const DUEL_MS = 15_000;
-export const MAX_PIECES = 24; // per page, not counting its background and effects
+export const MAX_PIECES = 24; // per page, not counting its background, effects and theme
 export const MAX_PAGE_CHARS = 200_000; // of code on one page: everyone who opens it downloads it, and every prompt there sends it to a model
 export const MAX_TOTAL = 240; // on the whole site
 export const MAX_SERVED = LIMITS.pieces; // with server code, on the whole site: each has its own engine
 const weight = (p) => p.html.length + (p.code?.length ?? 0);
 
 // What browsers get of a piece. A list of what to show, so that nothing else, above all its server code, ever goes along.
-export const shownPiece = ({ page, name, box, html, prompt, jobId, run, rev, at }) => ({ page, name, box, html, prompt, jobId, run, rev, at });
+export const shownPiece = ({ page, name, box, html, prompt, jobId, run, rev, at, placed }) => ({ page, name, box, html, prompt, jobId, run, rev, at, ...(placed && { placed }) });
 
 export const idOfEvent = (e) => idOf(e.piece?.page ?? e.page, e.piece?.name ?? e.name ?? "*");
 
+const isSameBox = (a, b) => a.every((n, i) => n === b[i]);
+
+// A piece that was moved keeps its rev, and `placed` is the rev of the move that put it where it is. So `rev` and `placed` together name what
+// is on the page. A change of its code keeps the place, unless it brings another box. A move that puts things back says in its own `placed` which
+// move holds again for each of them, and names none where no move had put it there. The pieces in the log do not have it.
+function placedAs(piece, before) {
+  return before?.placed && isSameBox(before.box, piece.box) ? { ...piece, placed: before.placed } : piece;
+}
+
+// Any event may carry `set`: { id, i, n }, for several that belong together. Nobody reads it yet.
 export function applyEvent(pieces, e) {
   const { t } = e;
   if (t === "held" || t === "allow") return pieces; // A vote that kept the page, or an undone takedown: on record, but nothing changed.
@@ -25,7 +36,13 @@ export function applyEvent(pieces, e) {
   if (t === "wipe") return Object.fromEntries(Object.entries(pieces).filter(([, p]) => p.page !== e.page));
   const id = idOfEvent(e);
   if (t === "remove") return Object.fromEntries(Object.entries(pieces).filter(([k]) => k !== id));
-  return { ...pieces, [id]: e.piece };
+  if (t === "put") return { ...pieces, [id]: placedAs(e.piece, pieces[id]) };
+  if (t !== "move") throw new Error(`unknown event ${t}`);
+  const moved = Object.entries(e.boxes).map(([name, box]) => [idOf(e.page, name), box, e.placed ? e.placed[name] : e.rev]).filter(([k]) => pieces[k]);
+  return { ...pieces, ...Object.fromEntries(moved.map(([k, box, placed]) => {
+    const { placed: _, ...rest } = pieces[k];
+    return [k, { ...rest, box, ...(placed && { placed }) }];
+  })) };
 }
 
 // A log from before versions had a `run` gets it here, by the rule that is used when one lands.
@@ -106,18 +123,54 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
 
   const broken = () => events.reduce(applyBad, NOTHING_BAD);
 
+  // Puts pieces of a page at `boxes`, as one event. Only what is there and really moves is in it. `was` says where they lay and `under` which
+  // move had put them there, if one had. Returns false if there is nothing to do.
+  function place(page, boxes, more) {
+    const { placed } = more, live = (name) => pieces[idOf(page, name)];
+    const names = Object.keys(boxes).filter((name) => live(name) && (!isSameBox(live(name).box, boxes[name]) || (placed && placed[name] !== live(name).placed)));
+    if (!names.length) return false;
+    const each = (value) => Object.fromEntries(names.map((name) => [name, value(name)]).filter(([, v]) => v !== undefined));
+    const under = each((name) => live(name).placed);
+    commit({ t: "move", page, boxes: each((name) => boxes[name]), was: each((name) => live(name).box), ...(Object.keys(under).length && { under }), ...more, ...(placed && { placed: each((name) => placed[name]) }) });
+    return true;
+  }
+
+  // Puts pieces back to where they lay before the move that holds each of them now. Where a move had put them that is down by now, they go
+  // to where they lay before that one. So the earlier move is in effect again, as if the later one had never been.
+  function unplace(page, names, more) {
+    const before = names.map((name) => {
+      let e = events[pieces[idOf(page, name)].placed - 1];
+      while (e.under?.[name] && down.has(events[e.under[name] - 1].jobId)) e = events[e.under[name] - 1];
+      return [name, e.was[name], e.under?.[name]];
+    });
+    return place(page, Object.fromEntries(before.map(([name, box]) => [name, box])), { ...more, placed: Object.fromEntries(before.map(([name,, placed]) => [name, placed])) });
+  }
+
+  // Where that piece lies, or where it lay last, or undefined if nothing has ever been there.
+  function lastBox(id) {
+    if (pieces[id]) return pieces[id].box;
+    const boxIn = (e) => (e.t === "put" && idOfEvent(e) === id ? e.piece.box : e.t === "move" && id.startsWith(`${e.page}/`) ? e.boxes[id.slice(e.page.length + 1)] : undefined);
+    const last = events.findLast(boxIn);
+    return last && boxIn(last);
+  }
+
   const write = ({ action, target: name, page, box, html, code, notes, author, prompt, jobId, run, base, mixed }, extra = {}) => {
     if (action === "wipe") commit({ t: "wipe", page, jobId, author, prompt, ...extra });
     else if (action === "remove") commit({ t: "remove", page, name, jobId, author, prompt, ...extra });
     else commit({ t: "put", piece: { page, name, box, html, code, notes, author, prompt, jobId, run }, ...(base !== undefined && { base }), ...(mixed && { mixed }), ...extra });
   };
 
+  // For a move, `boxes` says where which pieces shall lie and `seen` where they lay when the model was shown them. What it left alone stays as it is by now.
   // For a put, `base` is the rev of the version the model was shown, null if there was none, and `mixed` says what came in between:
   // { with: the jobs whose changes stayed, over: the job of each change that was covered, once for each place }.
   // Without `mixed` the new version replaces whatever is there. `key` is the mark of the key that paid for it.
   function land({ key, ...patch }) {
     const { action, page, target, prompt, jobId } = patch;
     if (key) marks.set(jobId, key);
+    if (action === "move") {
+      const boxes = Object.entries(patch.boxes).filter(([name]) => pieces[idOf(page, name)]).map(([name, box]) => [name, mergeBox(patch.seen[name], pieces[idOf(page, name)].box, box)]);
+      return { result: place(page, Object.fromEntries(boxes), { author: patch.author, prompt, jobId }) ? "live" : "gone" };
+    }
     if (action === "remove" && !pieces[idOf(page, target)]) return { result: "gone" };
     if (action === "wipe" && on(page).length) {
       // Whoever asks for it while the vote is on shares its outcome.
@@ -158,10 +211,24 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
     return settled;
   }
 
-  // Puts an author's own version where it was, or on `to`. It keeps its job id: code that hangs is one culprit everywhere.
+  // The mover puts the own layout back. Anyone whose piece it moved takes the whole move back, as far as nothing has moved since.
+  function restoreMove(author, e, to) {
+    const { rev, page, boxes } = e, wasTheirs = (name) => events.findLast((one) => one.rev < rev && one.t === "put" && idOfEvent(one) === idOf(page, name)).piece.author === author;
+    if (e.why || e.undo || (to && to !== page)) return "rev";
+    if (e.author === author) {
+      if (down.has(e.jobId)) return "down";
+      return place(page, boxes, { author, prompt: e.prompt, jobId: e.jobId, back: true }) ? "ok" : "live";
+    }
+    if (!Object.keys(boxes).some(wasTheirs)) return "author";
+    return unplace(page, Object.keys(boxes).filter((name) => pieces[idOf(page, name)]?.placed === rev), { author, undo: rev }) ? "ok" : "live";
+  }
+
+  // Puts an author's own version back, or on `to`: its code, not its place, as others may have arranged the page since. It keeps its job id:
+  // code that hangs is one culprit everywhere. A move has rules of its own, see above.
   // Returns "ok", or why not. `refuse(person, page)` has the last word: this may open a page.
   function restore(author, rev, to, refuse = () => null) {
     const { t, piece } = events[rev - 1] ?? {};
+    if (t === "move") return restoreMove(author, events[rev - 1], to);
     if (t !== "put") return "rev";
     if (piece.author !== author) return "author";
     if (isBad(broken(), piece) || down.has(piece.jobId)) return "down";
@@ -169,17 +236,17 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
     if (pieces[idOf(page, piece.name)]?.jobId === piece.jobId) return "live";
     const no = refuse({ author, key: keyOf(piece.jobId) }, page) ?? (piece.code && !hasRoomForCode(page) ? "server-full" : null);
     if (no) return no;
-    write({ ...piece, action: "put", target: piece.name, page }, { back: true });
+    write({ ...piece, action: "put", target: piece.name, page, box: lastBox(idOf(page, piece.name)) ?? piece.box }, { back: true });
     return "ok";
   }
 
-  // Takes these pieces down and puts back the newest version of each that is not known to be bad. `mark` says in the event what was bad.
+  // Takes these pieces down and puts back the newest version of each that is not known to be bad, where the piece lies now. `mark` says in the event what was bad.
   function putBack(found, mark) {
     const bad = applyBad(broken(), mark);
-    for (const { page, name, code } of found) {
+    for (const { page, name, code, box } of found) {
       const id = idOf(page, name), sameCode = (p) => Boolean(mark.bad && code) && p.code === code;
       const older = events.findLast((e) => e.t === "put" && idOfEvent(e) === id && !isBad(bad, e.piece) && !sameCode(e.piece) && !down.has(e.piece.jobId));
-      if (older) commit({ t: "put", piece: older.piece, why: "quarantine", ...mark });
+      if (older) commit({ t: "put", piece: { ...older.piece, box }, why: "quarantine", ...mark });
       else commit({ t: "remove", page, name, why: "quarantine", ...mark });
     }
     return found.length > 0;
@@ -193,7 +260,7 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
   const authorOf = (jobId) => events.find((e) => e.piece?.jobId === jobId)?.piece.author;
 
   // The keeper takes a job down, wherever it is. The version before it does not come back by itself: it may be the same thing one step
-  // earlier. Its author can bring it back. Returns null if it is down already, or { places, off }: where it was live, as piece ids,
+  // earlier. Its author can bring it back. What it moved goes back to where it was. Returns null if it is down already, or { places, off }: where it was live, as piece ids,
   // and the other jobs that waited for a vote on its prompt, which is called off.
   function takedown(job, page) {
     if (down.has(job)) return null;
@@ -201,10 +268,13 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
     const votes = Object.entries(duels), off = votes.filter(([, d]) => d.patch.jobId === job).flatMap(([, d]) => d.jobs).filter((id) => id !== job);
     duels = Object.fromEntries(votes.filter(([, d]) => d.patch.jobId !== job).map(([k, d]) => [k, { ...d, jobs: d.jobs.filter((id) => id !== job) }]));
     commit({ t: "takedown", page, job, places });
+    // Of all moves that still hold somewhere, those of this job. A job moves things on one page only.
+    const held = Object.values(pieces).filter((p) => events[p.placed - 1]?.jobId === job);
+    if (held.length) unplace(held[0].page, held.map((p) => p.name), { why: "takedown" });
     return { places, off };
   }
 
-  // Undoes it. The pieces come back where nothing has happened since. Returns false if it is not down.
+  // Undoes it. The pieces come back where nothing has happened since, and so does what it moved. Returns false if it is not down.
   function allow(job) {
     if (!down.has(job)) return false;
     const { rev: since, page, places } = events.findLast((e) => e.t === "takedown" && e.job === job);
@@ -212,7 +282,13 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
     const touched = (id) => events.slice(since).some((e) => idOfEvent(e) === id || (e.t === "wipe" && id.startsWith(`${e.page}/`)));
     for (const id of places.filter((place) => !touched(place))) {
       const { piece } = events.findLast((e) => e.t === "put" && e.piece.jobId === job && idOfEvent(e) === id);
-      commit({ t: "put", piece, why: "allowed" });
+      commit({ t: "put", piece: { ...piece, box: lastBox(id) }, why: "allowed" });
+    }
+    const undone = events[since]; // The event right after a takedown, if it moved things back.
+    if (undone?.why === "takedown") {
+      const { page: on, boxes, was, under, placed } = undone, isStill = (name, p) => p && isSameBox(p.box, boxes[name]) && p.placed === placed[name];
+      const still = Object.keys(boxes).filter((name) => isStill(name, pieces[idOf(on, name)]));
+      place(on, Object.fromEntries(still.map((name) => [name, was[name]])), { why: "allowed", placed: under }); // The very same move holds again, so it can be taken back or down again.
     }
     return true;
   }

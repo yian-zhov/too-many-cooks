@@ -32,7 +32,7 @@ test("a player's key and private id are found nowhere, whatever becomes of the p
     if (step === when && how === "slow") return; // Never answers.
     if (step === "plan") return ok(plan(prompt === "wipe it" ? { action: "wipe" } : { target: when }));
     const broken = when === "mend" && step === "write" ? `<script>let a; let a;</script>` : "";
-    return ok(delta(`{"notes":{"is":"NOTED","keep":"NOTED","open":"NOTED"}}\n<b>${prompt}</b>${broken}`));
+    return ok(delta(`{"notes":{"is":"NOTED","keep":"NOTED","open":"NOTED"}}\n<b>${prompt}</b>${calls[prompt].length}${broken}`));
   });
   const dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));

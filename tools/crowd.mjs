@@ -1,6 +1,7 @@
 // Pretends to be a crowd: node tools/crowd.mjs [viewers] [prompts] [players]
 // Start the server with DEMO=1: the crowd has no keys, so any other server refuses its prompts.
-// ASKS="one,two" replaces the crowd's prompts, HOLD_MS is how long it watches.
+// ASKS="one,two" replaces the crowd's prompts, HOLD_MS is how long it watches. The demo cook gives the same dish for the same words, and a
+// dish that is there already is no change and fails. So after the first few every prompt has a number and asks for something new.
 // Players hammer the shared data of the score game as fast as a browser would pass it on.
 import { Agent, request } from "node:http";
 import { createGunzip } from "node:zlib";
@@ -8,7 +9,9 @@ import { createGunzip } from "node:zlib";
 const [viewers = 100, prompts = 100, players = 0] = process.argv.slice(2).map(Number);
 const base = process.env.SHELL_ORIGIN ?? "http://localhost:4747";
 const HOLD_MS = Number(process.env.HOLD_MS ?? 15000);
-const ASKS = process.env.ASKS?.split(",") ?? ["背景改成红色", "背景改成蓝色", "标题写「乱炖」", "标题改成粉色", "下雨", "来一只猫", "加个时钟", "一堆球", "妈妈我上网站了", "这里禁止停车", "谁把我的猫删了", "求一份工作"];
+const ASKS = process.env.ASKS?.split(","), RUN = Date.now() % 1e6;
+const FIRST = ["背景改成红色", "背景改成蓝色", "标题写「乱炖」", "标题改成粉色", "下雨", "来一只猫", "加个时钟", "一堆球"], NOTES = ["妈妈我上网站了", "这里禁止停车", "求一份工作"];
+const askOf = (i) => ASKS?.[i % ASKS.length] ?? FIRST[i] ?? (i % 3 ? `标题写「第 ${RUN}-${i} 锅」` : `${NOTES[(i / 3) % NOTES.length]} ${RUN}-${i}`);
 const SAMPLE = 20, JOIN_AT_ONCE = 100;
 const agent = new Agent({ keepAlive: true, maxSockets: 500 });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -73,7 +76,7 @@ const playersDone = Array.from({ length: players }, (_, i) => play(i));
 [bytes, frames, sharedFrames, sharedBytes, gaps, lags] = [0, 0, 0, 0, [], []];
 const cpu = process.cpuUsage(), started = performance.now();
 const codes = await Promise.all(Array.from({ length: prompts }, async (_, i) => {
-  const { status } = await post("/prompt", i % viewers, { prompt: ASKS[i % ASKS.length] });
+  const { status } = await post("/prompt", i % viewers, { prompt: askOf(i) });
   return [status, performance.now() - started];
 }));
 const by = Object.groupBy(codes, ([c]) => c);

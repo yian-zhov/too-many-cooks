@@ -21,6 +21,8 @@ export function createWorks({ $, words, here, load, restore }) {
     return el;
   }
 
+  const titleOf = ({ name }) => (name === "*" ? t("piece-layout") : sayName(name, t)); // "*" is where I have put things on that page.
+
   function version(place, { rev, prompt, at, down }) {
     const el = make("div", "", "version"), text = make("q", prompt ?? ""), when = make("time", new Date(at).toLocaleString(words.lang, { dateStyle: "short", timeStyle: "short" }));
     text.dir = "auto";
@@ -29,17 +31,17 @@ export function createWorks({ $, words, here, load, restore }) {
       return el;
     }
     el.append(text, when);
-    if (down) el.append(make("b", t("change-taken-down", { name: sayName(place.name, t) })));
+    if (down) el.append(make("b", t("change-taken-down", { name: titleOf(place) })));
     else {
       if (rev === place.live) el.append(make("b", t("works-live")));
       else el.append(button("put-back", () => restore(rev)));
-      if (place.page !== here()) el.append(button("put-here", () => restore(rev, here())));
+      if (place.page !== here() && place.name !== "*") el.append(button("put-here", () => restore(rev, here())));
     }
     return el;
   }
 
   function item(place) {
-    const li = make("li"), [newest, ...older] = place.versions, title = make("h2", `${sayName(place.name, t)} · ${nameOf(place.page, t)}`);
+    const li = make("li"), [newest, ...older] = place.versions, title = make("h2", `${titleOf(place)} · ${nameOf(place.page, t)}`);
     title.dir = "auto";
     li.append(title, version(place, newest));
     if (older.length) {

@@ -2,15 +2,17 @@
 // Every part has its own share, in tokens as tokensOf counts them, and the shares add up to the budget.
 // What does not fit is cut in the part it belongs to: a line of the list shrinks to its name, older requests go before newer ones.
 // Only the piece that is being changed is never cut; server/patch.mjs keeps pieces small enough.
-import { idOf } from "../public/place.js";
+import { idOf, THEME } from "../public/place.js";
 import { coversAll, drawsOf } from "./cover.mjs";
 import { sourceOf } from "./edits.mjs";
-import { SYSTEM } from "./instructions.mjs";
+import { MOVE_RULES, SYSTEM, THEME_RULES } from "./instructions.mjs";
+import { movableOn } from "./moves.mjs";
+import { outlineOf } from "./outline.mjs";
 import { tokensOf } from "./tokens.mjs";
 import { TRIAGE_RULES } from "./triage.mjs";
 
 const SHARES = { list: 2000, pages: 500, past: 1100, faults: 1000, before: 3000, need: 8000, answer: 17_000, error: 2700, now: 16_200 };
-export const TRIAGE_BUDGET = 5500;
+export const TRIAGE_BUDGET = 5700;
 export const WRITE_BUDGET = 32_000;
 export const MEND_BUDGET = 68_200; // a second try holds all of the first request and its answer, and the newest code if that has changed
 
@@ -44,8 +46,9 @@ function otherPages(pieces, page) {
   return `Other pages and their pieces:\n${shown.join("\n")}\n${shown.length < lines.length ? `and ${lines.length - shown.length} more pages\n` : ""}`;
 }
 
-const lineFor = ({ name, box, html, code, notes, prompt }) => (
-  `${name} [${box}]${coversAll({ box, html }) ? ", covers the whole screen and hides what is behind it" : ""}${drawsOf(html) ? `, ${drawsOf(html)}` : ""}, ${html.length + (code?.length ?? 0)} characters${code ? ", with server code" : ""}, ${notes?.is ? `${quote(notes.is)}, ` : ""}last request: ${short(prompt ?? "", 80)}`);
+const lineFor = ({ name, box, html, code, notes, prompt }) => (name === THEME
+  ? `${name}, the look of the insides of all pieces, ${notes?.is ? `${quote(notes.is)}, ` : ""}last request: ${short(prompt ?? "", 80)}`
+  : `${name} [${box}]${coversAll({ box, html }) ? ", covers the whole screen and hides what is behind it" : ""}${drawsOf(html) ? `, ${drawsOf(html)}` : ""}, ${html.length + (code?.length ?? 0)} characters${code ? ", with server code" : ""}, ${notes?.is ? `${quote(notes.is)}, ` : ""}last request: ${short(prompt ?? "", 80)}`);
 
 // One line for each piece of the page, the newest first.
 function listOf(pieces, page, except) {
@@ -77,7 +80,8 @@ const KIND = {
 };
 
 // `before` is what the last answer to this same request was, if the visitor says that it did not help.
-const beforeText = (before) => (before === undefined ? "" : `This same request was answered a moment ago, and the visitor says that it did not help. ${before ? `What was changed then is in the code above now:\n${before.slice(0, SHARES.before - 100)}\n` : "The code above was written then.\n"}Do not trust that answer. Look for another cause and check it with real numbers.\n`);
+const DID_NOT_HELP = "This same request was answered a moment ago, and the visitor says that it did not help.";
+const beforeText = (before) => (before === undefined ? "" : `${DID_NOT_HELP} ${before ? `What was changed then is in the code above now:\n${before.slice(0, SHARES.before - 100)}\n` : "The code above was written then.\n"}Do not trust that answer. Look for another cause and check it with real numbers.\n`);
 
 function subject({ plan, old }) {
   const { page, target, box } = plan;
@@ -106,8 +110,25 @@ const mendText = ({ kind, error, live }) => ({
   merged: live && `While you wrote, someone else has changed this piece, and your change does not go together with theirs. ${cut(error, SHARES.error - 200)}\n${block("This is the code of the piece now, with their change and without yours:", sourceOf(live))}Make your change to this code, and keep theirs. Write the whole answer again, in the same format; edits are searched for in this code.`,
 })[kind];
 
-// `fix` is what the model answered before and what was wrong with it.
-export function writeMessages({ prompt, plan, pieces, past, faults, before, fix }) {
+const askedFor = ({ plan, prompt }) => `What they mean: ${plan.request.replace(/\s+/g, " ")}\nRequest: ${prompt}`;
+
+// How each of these pieces is built, never its code. At most about 330 tokens a line, so a full page takes under 9000.
+const outlines = (list) => newestFirst(list).map(({ name, box, html, notes, prompt }) => (
+  `${name} [${box}]${coversAll({ box, html }) ? ", covers the whole screen" : ""}, ${notes?.is ? quote(notes.is) : `made for ${short(prompt ?? "", 80)}`}, ${quote(outlineOf(html))}\n`)).join("");
+
+function aboutMove({ prompt, plan, pieces, past, before }) {
+  const again = before === undefined ? "" : `${DID_NOT_HELP} The answer was:\n${before.slice(0, SHARES.before - 100)}\nThe boxes above are those after it.\n`;
+  return [MOVE_RULES, `The pieces on page "${plan.page}", the newest first:\n${outlines(movableOn(pieces, plan.page))}${pastLines("What was moved on this page lately, oldest first:", past.piece, false)}${again}${askedFor({ plan, prompt })}`];
+}
+
+function aboutTheme({ prompt, plan, pieces, past, before }) {
+  const old = pieces[idOf(plan.page, THEME)], { is = "", keep = "", open = "" } = old?.notes ?? {};
+  const now = old ? `${block("This is the theme of the page now:", sourceOf(old))}Its notes so far: ${quote({ is, keep, open })}\n` : "The page has no theme yet: write a whole <style>.\n";
+  const list = Object.values(pieces).filter((p) => p.page === plan.page && ![THEME, "effects"].includes(p.name));
+  return [THEME_RULES, `${list.length ? `The pieces on page "${plan.page}", the newest first:\n${outlines(list)}` : `Page "${plan.page}" is empty now.\n`}${now}${pastLines("Earlier requests about the theme, oldest first:", past.piece, false)}${beforeText(before)}${askedFor({ plan, prompt })}`];
+}
+
+function aboutPiece({ prompt, plan, pieces, past, faults, before }) {
   const old = pieces[idOf(plan.page, plan.target)];
   const top = subject({ plan, old });
   const thrown = fit(faults.map((f) => quote(f)), SHARES.faults);
@@ -115,12 +136,19 @@ export function writeMessages({ prompt, plan, pieces, past, faults, before, fix 
     listOf(pieces, plan.page, plan.target), otherPages(pieces, plan.page),
     pastLines("Earlier requests about this piece, oldest first:", past.piece, false),
     thrown.length ? `Errors its browser script threw:\n${thrown.join("\n")}\n` : "",
-    beforeText(before), KIND[plan.kind], plan.think && plan.target !== "effects" ? "End your answer with a check.\n" : "", `What they mean: ${plan.request.replace(/\s+/g, " ")}\nRequest: ${prompt}`,
+    beforeText(before), KIND[plan.kind], plan.think && plan.target !== "effects" ? "End your answer with a check.\n" : "", askedFor({ plan, prompt }),
   ].join("");
   const room = WRITE_BUDGET - 100 - [SYSTEM, top, rest].reduce((n, text) => n + tokensOf(text), 0);
+  return [SYSTEM, `${top}${neededCode(plan, pieces, room)}${rest}`];
+}
+
+// `fix` is what the model answered before and what was wrong with it.
+export function writeMessages({ fix, ...order }) {
+  const { action, target } = order.plan, about = action === "move" ? aboutMove : target === THEME ? aboutTheme : aboutPiece;
+  const [system, user] = about(order);
   return [
-    { role: "system", content: SYSTEM },
-    { role: "user", content: `${top}${neededCode(plan, pieces, room)}${rest}` },
+    { role: "system", content: system },
+    { role: "user", content: user },
     ...(fix ? [
       { role: "assistant", content: fix.answer.slice(0, tokensOf(fix.answer) > SHARES.answer ? SHARES.answer : undefined) },
       { role: "user", content: mendText(fix) },

@@ -99,7 +99,7 @@ test("the 29 cases are there and are judged by action and target", () => {
   assert.equal(by("3d-donut-zh", put, { html: "<canvas>" }), false);
   assert.equal(by("timed-crown-en", put, { html: "x", code: "every(100, f)" }), true);
   assert.equal(by("timed-crown-en", put, { html: "x", code: "" }), false);
-  assert.deepEqual(Object.fromEntries(Object.entries(SUITES).map(([name, s]) => [name, s.length])), { triage: 49, edit: 14, sticker: 10, new: 29 });
+  assert.deepEqual(Object.fromEntries(Object.entries(SUITES).map(([name, s]) => [name, s.length])), { triage: 59, edit: 14, page: 6, sticker: 10, new: 29 });
 });
 
 test("models are picked by id, or the default of every provider with a key; bad input is refused without being quoted", async () => {

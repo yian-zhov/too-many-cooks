@@ -6,7 +6,7 @@ import { nameOf } from "./place.js";
 import { sayName } from "./timeline.js";
 
 const MOST = 2; // on the screen: it must not wall off the page
-const SAY = { put: "taken-changed", remove: "taken-removed", wipe: "taken-wiped" };
+const SAY = { put: "taken-changed", move: "taken-moved", remove: "taken-removed", wipe: "taken-wiped" };
 const AGAIN = { has: (word) => word === "too-fast" || word === "retry" || Boolean(word?.startsWith("why-")) }; // Worth another try. Anything else means there is nothing left to bring back.
 
 const make = (tag, text = "") => Object.assign(document.createElement(tag), { textContent: text });
@@ -42,26 +42,26 @@ export function createTaken({ $, words, isMine, here, restore, onDraw }) {
     let word;
     while (note.lost.length && !AGAIN.has(word)) {
       word = await restore(note.lost[0].rev);
-      if (!AGAIN.has(word)) note.lost = note.lost.slice(1);
+      if (!AGAIN.has(word)) { const [{ rev }] = note.lost; note.lost = note.lost.filter((l) => l.rev !== rev); } // One move is one rev, however many pieces it moved.
     }
     note.word = word;
     notes = notes.filter((n) => n.lost.length);
     draw();
   }
 
-  // `taken` is what I have just lost, `news` every fresh change: a piece that is mine again needs no note.
+  // `taken` is what I have just lost, `news` every fresh change: a piece that is mine again needs no note, nor does a move that was taken back.
+  // Where a piece lies and what it is are two things, so there may be a note about each.
   function update(taken, news) {
-    const same = (a) => (b) => a.page === b.page && a.name === b.name;
-    const mine = news.filter((r) => r.t === "put" && isMine(r));
-    if (!taken.length && !mine.some((r) => notes.some((n) => n.lost.some((l) => same(r)({ page: n.page, ...l }))))) return;
-    const over = [...taken, ...mine];
-    const kept = notes.map((n) => Object.assign(n, { lost: n.lost.filter((l) => !over.some(same({ page: n.page, ...l }))) }));
-    // One wipe is one note, however many pieces went with it. A piece that was hit several times is one note too, about its last version.
+    const over = [...taken, ...news.filter((r) => (r.t === "put" || r.t === "move") && isMine(r))], undone = new Set(news.map((r) => r.undo).filter(Boolean));
+    const isOver = (n, l) => (n.t === "move" && undone.has(l.rev)) || over.some((r) => r.page === n.page && r.name === l.name && (r.t === "move") === (n.t === "move"));
+    if (!taken.length && !notes.some((n) => n.lost.some((l) => isOver(n, l)))) return;
+    const kept = notes.map((n) => Object.assign(n, { lost: n.lost.filter((l) => !isOver(n, l)) }));
+    // One wipe is one note, however many pieces went with it, and so is one move. A piece that was hit several times is one note too, about its last version.
     const fresh = new Map();
     for (const { rev, name, ...what } of taken) {
-      const key = what.t === "wipe" ? what.page : `${what.page}/${name}`;
+      const whole = what.t === "wipe" || what.t === "move", key = what.t === "wipe" ? what.page : what.t === "move" ? rev : `${what.page}/${name}`;
       const had = fresh.get(key), one = { name, rev };
-      if (what.t === "wipe") fresh.set(key, { ...what, lost: [...had?.lost ?? [], one] });
+      if (whole) fresh.set(key, { ...what, lost: [...had?.lost ?? [], one] });
       else fresh.set(key, { ...what, places: had && what.places ? had.places && had.places + what.places : what.places, lost: [one] });
     }
     notes = [...[...fresh.values()].toReversed(), ...kept].filter((n) => n.lost.length);

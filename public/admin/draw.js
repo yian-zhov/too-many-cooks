@@ -57,7 +57,7 @@ export function holders({ versions = [] }, does) {
 export const stillUp = ({ versions = [] }) => versions.filter((v) => v.holds && v.state !== "down").length;
 
 // Everything below the preview.
-export function more({ kind, count, reasons, notes, html, code, pieces, data, versions }, does) {
+export function more({ kind, count, reasons, notes, html, code, pieces, moved = [], data, versions }, does) {
   const reported = count ? [section("Reasons", list(...Object.entries(reasons).map(([reason, n]) => el("li", {}, `${REASONS[reason]}: ${n}`))))] : [];
   const noted = notes.length ? [section("What they wrote", list(...notes.map(({ reason, note, at }) => el("li", {}, theirs("p", note), el("small", {}, `${REASONS[reason]} \u00b7 ${when(at)}`)))))] : [];
   if (kind === "sticker") return [...reported, ...noted];
@@ -65,6 +65,7 @@ export function more({ kind, count, reasons, notes, html, code, pieces, data, ve
   return [
     ...reported, ...noted,
     ...(pieces.length ? [section("Where it went", list(...pieces.map(({ page, name, live }) => el("li", {}, `${name} on page ${page} \u00b7 ${live ? "there now" : "not there now"}`))))] : []),
+    ...(moved.length ? [section("What it moved", list(...moved.map((name) => el("li", {}, name))))] : []),
     ...(others.length ? [section("Other versions of the same piece", el("p", {}, "Each is taken down by itself."), list(...others.map((v) => version(v, does))))] : []),
     ...(html === null ? [] : [fold("Code", html)]),
     ...(code ? [fold("Server code", code)] : []),

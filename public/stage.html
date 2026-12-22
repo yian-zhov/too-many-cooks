@@ -50,6 +50,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   const smash = createSmash({ later: setTimeout.bind(window) });
   const glint = createGlint({ later: setTimeout.bind(window) });
   const dice = createDice(window);
+  const skin = createSkin(window), glide = createGlide({ isStill: () => calm.matches || document.hidden });
   const waitFor = createWait({ win: window, isHidden: () => document.hidden });
   const isComposing = watchComposing(window, () => { for (const m of [...mounted.values()]) m.wait?.composed(); catchUp(); });
   const beat = setInterval.bind(window);
@@ -102,6 +103,16 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   function moveTo({ style }, box) {
     for (const [i, side] of ["left", "top", "width", "height"].entries()) style[side] = `${box[i]}%`;
   }
+  // The same version at another place: only its frame knows of it. While it is taking over, that of the version before is on the screen.
+  function settle(m, p, seen) {
+    for (const one of m.old ? [m, m.old] : [m]) {
+      const from = glide.seenAt(one.outer, one.box);
+      moveTo(one.outer, p.box);
+      if (seen) glide.go(one.outer, from, p.box);
+      one.box = p.box;
+    }
+    m.p = p;
+  }
 
   // `old` is the version it takes over from. That one stops first, so a piece never has two scripts at the shared data. Then it
   // hands over what it kept, in its own turn, because reading that may run its code. Only then does the new script start.
@@ -111,6 +122,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     el.className = options.ghost ? "inside ghost" : options.still || old ? "inside" : "inside new";
     const root = el.attachShadow({ mode: "open" }), { code, nodes } = read(p.html);
     const source = sourceOf(root, p.html, nodes); // Before a script can change anything.
+    skin.dress(root);
     root.append(...nodes);
     outer.append(el);
     world.insertBefore(outer, old?.outer ?? null);
@@ -149,8 +161,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     carry.scrolls([old.el, m.el]);
     carry.media();
     carry.attention(old.root)(); // The focus goes straight from the one to the other, so a keyboard on the screen stays.
-    const wrecks = broken ? smash.copy([old]) : [];
+    const wrecks = broken ? smash.copy([old]) : [], from = glide.seenAt(old.outer, old.box);
     old.outer.remove();
+    glide.go(m.outer, from, m.box);
     if (broken) m.el.classList.add("slam"); else if (seen) glint(m, []);
     smash.fly(wrecks, world);
   }
@@ -158,8 +171,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   // A new version that has the same script and the same elements: the piece goes on, and only what differs is changed.
   function goOn(m, id, p, next) {
     const { source, touched } = patch(m.source, next), moved = String(p.box) !== String(m.box);
-    if (moved) moveTo(m.outer, p.box);
-    Object.assign(m, { id, p, source, box: p.box, jobId: p.jobId, run: p.run });
+    if (moved) settle(m, p, true);
+    Object.assign(m, { id, p, source, jobId: p.jobId, run: p.run });
     if ((moved || touched.length) && !calm.matches && !document.hidden) glint(m, moved ? [] : touched);
   }
 
@@ -191,11 +204,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     old.remove();
     for (const el of [document.documentElement, document.body]) for (const name of ["style", "class"]) el.removeAttribute(name);
   }
-  // They cannot be shown by halves. A comparison shows the side that has more of the screen.
-  function effectsOf({ pieces, after, changed, split }) {
-    const own = (list) => list.find((p) => p.name === "effects");
-    return own(changed.includes("effects") && split < 50 ? after : pieces);
-  }
+  // The effects and the theme cannot be shown by halves. A comparison shows those of the side that has more of the screen.
+  const WHOLE = ["effects", THEME];
+  const oneOf = (name, { pieces, after, changed, split }) => (changed.includes(name) && split < 50 ? after : pieces).find((p) => p.name === name);
 
   function start(m, code, { past, home, page, pieces, before }) {
     const stops = [], { root } = m;
@@ -280,9 +291,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     for (const p of data.pieces) want.set(p.name, [p, false]);
     for (const p of data.after) want.set(`after:${p.name}`, [p, false]);
     for (const p of data.previews) want.set(`ghost:${p.id}`, [{ ...p, rev: p.html.length }, true]);
-    for (const key of ["effects", "after:effects"]) want.delete(key);
+    for (const name of WHOLE) for (const key of [name, `after:${name}`]) want.delete(key);
     for (const { id, name } of data.previews) if (name === "effects") want.delete(`ghost:${id}`);
-    const dress = effectsOf(data);
+    const dress = oneOf("effects", data);
+    skin.wear(oneOf(THEME, data)?.html); // Before anything new is on the page.
     // A replayed piece is another instance than the live one, because it must not touch the shared data.
     const instance = (p) => `${data.past ? "past" : "now"}:${p.rev}`;
     const changing = [];
@@ -299,6 +311,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     const smashed = goesOn && !calm.matches && !document.hidden ? leaving.filter((m) => m.key === m.name) : []; // Not the drafts.
     const wrecks = smash.copy(smashed);
     leaving.forEach(unmount);
+    for (const m of mounted.values()) {
+      const [p] = want.get(m.key);
+      if (instance(p) !== m.id || String(p.box) === String(m.box)) continue;
+      settle(m, p, !data.changed.length); // A comparison cuts through the boxes, so they have to be where they belong.
+      if (goesOn && !calm.matches && !document.hidden) glint(m, []);
+    }
     if (effects && (!dress || instance(dress) !== effects.id)) takeOff();
     if (data.shared) hub.take(data.shared); // Between the two pages, so neither sees the data of the other.
     for (const [old, id, p] of changing) mount(old.key, id, p, { ghost: false, past: false, still: false }, old);
@@ -344,7 +362,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     else if (data.pieces) (data.enter && document.startViewTransition && !calm.matches ? enter : show)(data);
     else if (data.shared) hub.take(data.shared);
     else {
-      const crossed = effectsOf(sheet) !== effectsOf({ ...sheet, split: data.split });
+      const crossed = WHOLE.some((name) => oneOf(name, sheet) !== oneOf(name, { ...sheet, split: data.split }));
       sheet = { ...sheet, split: data.split };
       if (crossed) show(sheet); else slide(data.split);
     }

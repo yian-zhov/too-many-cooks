@@ -22,9 +22,9 @@ test("a complaint is thought about whatever it is about; asking for more of the 
 test("what is done to everything on the page has a rule of its own, and the rules give away no answer of the eval", () => {
   assert.match(TRIAGE_RULES, /\n- "effects": .*everything/);
   const about = [...CASES.filter((c) => c.expect?.target === "effects"), ...TRIAGE_CASES.filter((c) => c.target === "effects")];
-  assert.deepEqual([about.filter((c) => c.action !== "remove").length, about.length], [6, 7]);
+  assert.deepEqual([about.filter((c) => c.action !== "remove").length, about.length], [7, 8]);
   for (const { prompt } of about) assert.equal(TRIAGE_RULES.toLowerCase().includes(prompt.toLowerCase()), false, prompt);
-  for (const word of ["drunk", "film", "movie", "shak", "quake", "sway", "upside", "flip", "gravity", "float", "snow", "leaves"]) assert.equal(TRIAGE_RULES.includes(word), false, word);
+  for (const word of ["drunk", "film", "movie", "shak", "quake", "sway", "upside", "flip", "gravity", "float", "snow", "leaves", "cinema", "flicker"]) assert.equal(TRIAGE_RULES.includes(word), false, word);
 });
 
 test("what is there keeps its place, and something new gets the one from the plan", () => {

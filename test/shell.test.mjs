@@ -289,6 +289,35 @@ test("a wipe is one note for all my pieces, a piece that is mine again needs non
   assert.equal(notes().length, 0);
 });
 
+test("a move of my pieces is one note, one click takes all of it back, and a change of mine does not close it", async () => {
+  const lost = (rev, name) => ({ rev, t: "move", page: "home", name, prompt: "three columns" });
+  storage.setItem("jobs", JSON.stringify(["j1"]));
+  server({ rev: 66, news: [change(66)], taken: [lost(66, "cat"), lost(66, "hat"), { rev: 60, t: "put", page: "home", name: "cat", prompt: "a dog" }] });
+  assert.equal(notes().length, 2, "its place and its code are two things");
+  server({ rev: 67, news: [change(67, { job: "j1" })] });
+  assert.equal(notes().length, 1);
+  assert.match(notes()[0].textContent, /^Moved: your .?cat.?, .?hat.?three columns/);
+  let asked = requests.length;
+  await notes()[0].children[2].onclick();
+  assert.deepEqual(requests.slice(asked).map((r) => JSON.parse(r.body)), [{ rev: 66 }]);
+  assert.equal(notes().length, 0);
+  server({ rev: 68, news: [change(68)], taken: [lost(68, "cat"), lost(68, "hat")] });
+  server({ rev: 69, news: [change(69)], taken: [lost(69, "hat")] });
+  assert.deepEqual([...notes()].map((n) => /cat/.test(n.textContent)), [false, true], "the later move has the hat");
+  server({ rev: 70, news: [{ rev: 70, t: "move", page: "home", name: "*", n: 2, box: [0, 0, 100, 100], undo: 69, at: 1 }] });
+  assert.deepEqual([...notes()].map((n) => /cat/.test(n.textContent)), [true], "somebody else has taken that one back");
+  notes()[0].children[3].onclick();
+  storage.setItem("jobs", "[]");
+});
+
+test("a page that has only a theme still says that it is empty", () => {
+  const it = { page: "home", box: [0, 0, 9, 9], html: "", prompt: "p", at: 1 };
+  server({ rev: 71, pieces: [{ ...it, name: "cat", jobId: "c", run: "c", rev: 70 }] });
+  const full = $("hello").hidden;
+  server({ rev: 71, pieces: [{ page: "home", name: "@theme", box: [0, 0, 100, 100], html: "<style></style>", prompt: "pixels", jobId: "t", run: "t", rev: 71, at: 1 }] });
+  assert.deepEqual([full, $("hello").hidden], [true, false]);
+});
+
 test("the number of people on this page stands out, with the whole site beside it", () => {
   server({ people: 1234, here: 1234 });
   assert.equal($("online").hidden, false);

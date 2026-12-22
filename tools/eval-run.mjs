@@ -1,5 +1,5 @@
 // Asks real models what players ask, through the site's own kitchen and cook. This costs money.
-// Usage: node tools/eval-run.mjs --suite triage|edit|new|sticker [--models id,id] [--cases id,id] [--repeat 1] [--effort low|medium|high|max]
+// Usage: node tools/eval-run.mjs --suite triage|edit|new|page|sticker [--models id,id] [--cases id,id] [--repeat 1] [--effort low|medium|high|max]
 //        [--concurrency 6] [--cap 1] [--seconds 150] < one line of JSON: {"gemini":"key","deepseek":"key"}
 // Without --models it asks the default model of every provider that has a key. --effort is how deep it thinks when it thinks.
 // One line of JSON for each run of a case goes to stdout, so the output of several commands can be joined with cat. Progress goes to stderr.
@@ -10,11 +10,13 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { THEME } from "../public/place.js";
 import { writeMessages, triageMessages } from "../server/context.mjs";
 import { createKeyCook, MAX_OUTPUT_TOKENS, MAX_PLAN_TOKENS, MAX_STICKER_TOKENS, MAX_THINKING_OUTPUT_TOKENS, ModelError, PROVIDERS } from "../server/cook-model.mjs";
 import { createKitchen } from "../server/kitchen.mjs";
 import { costOf, ratesFor } from "../server/prices.mjs";
 import { createSandbox } from "../server/sandbox/index.mjs";
+import { movableOn } from "../server/moves.mjs";
 import { stickerMessages } from "../server/sticker-rules.mjs";
 import { createStudio } from "../server/sticker-studio.mjs";
 import { readTrial, verdictOf } from "../server/trials.mjs";
@@ -46,6 +48,13 @@ function createPurse(capUsd) {
 // The most one call can cost. A token is at least one byte, so the byte count is an upper bound for the input.
 const mostFor = (model, messages, outputTokens) => costOf(
   { inputTokens: Buffer.byteLength(JSON.stringify(messages)), cachedTokens: 0, outputTokens }, model.peakPrice ?? ratesFor(model, new Date()));
+
+// What stands in for the second call when only the plan is asked for.
+function standIn({ plan, pieces }) {
+  if (plan.action !== "move") return plan.target === THEME ? "{}\n<style>b{color:red}</style>" : "{}\n<b>x</b>";
+  const [{ name, box: [x, ...rest] }] = movableOn(pieces, plan.page);
+  return JSON.stringify({ boxes: { [name]: [x > 40 ? x - 1 : x + 1, ...rest] } });
+}
 
 // The site's cook, with every call written down in `step`. With `planOnly` nothing is written: a stand-in answers at once, for free.
 function watched({ cook, model, purse, deadline, step, planOnly }) {
@@ -83,7 +92,7 @@ function watched({ cook, model, purse, deadline, step, planOnly }) {
     draw: (order) => call("draw", order, stickerMessages(order.prompt), MAX_STICKER_TOKENS + (model.planTokens ?? 0), cook.draw),
     async *write(order) {
       step.plan = order.plan;
-      if (planOnly) return yield "{}\n<b>x</b>";
+      if (planOnly) return yield standIn(order);
       if (order.fix) step.faults.push(order.fix.error);
       yield* call(order.fix ? "mend" : "write", order, writeMessages(order), order.plan.think ? MAX_THINKING_OUTPUT_TOKENS : MAX_OUTPUT_TOKENS, cook.write);
     },

@@ -32,7 +32,7 @@ test("a crowd never uses more than the burners, and a full line says no", async 
 test("one person's pile does not block a newcomer", async () => {
   const order = [];
   const gate = Promise.withResolvers();
-  const cook = cookWith("cat", async function* ({ prompt }) { order.push(prompt); await gate.promise; yield `${HEAD}x`; });
+  const cook = cookWith("cat", async function* ({ prompt }) { order.push(prompt); await gate.promise; yield `${HEAD}${prompt}`; });
   const k = createKitchen({ world: createWorld(), burners: 2 });
   ["a1", "a2", "a3", "a4"].forEach((p) => k.submit(p, "ann", cook));
   k.submit("b1", "bob", cook);
@@ -59,7 +59,7 @@ test("a failure in either call is broadcast as a known code, never as the error'
   const both = { "model-key": fail("sk-123 is wrong", "key"), "model-rate": fail("x", "rate"), broken: fail("x", "constructor"), declined: () => "sorry, I cannot do that\n" };
   const plans = { ...both, "bad-answer": () => planText({ target: "../x" }) };
   const writes = { ...both, "bad-answer": () => HEAD, code: () => `${HEAD}<script>let a; let a;</script>` };
-  assert.deepEqual(FAILURES.filter((code) => code !== "timeout" && code !== "model-balance" && !REFUSALS.includes(code)).sort(), Object.keys(writes).sort());
+  assert.deepEqual(FAILURES.filter((code) => !["timeout", "model-balance", "same"].includes(code) && !REFUSALS.includes(code)).sort(), Object.keys(writes).sort());
   const k = createKitchen({ world: createWorld() });
   for (const code of Object.keys(plans)) k.submit(code, "ann", { triage: async () => plans[code](), write: () => assert.fail("not after a failed plan") });
   for (const code of Object.keys(writes)) k.submit(code, "bob", cookWith("cat", async function* () { yield writes[code](); }));
@@ -125,6 +125,7 @@ test("an answer that cannot be used goes back to the same cook once, with the er
     { name: "server code", answers: [SERVED("bad"), SERVED("good")], live: "good", error: /server code failed: no luck/ },
     { name: "browser script", answers: [`${HEAD}<script>let a; let a;</script>`, SERVED("good")], live: "good", error: /does not compile.*'a'/ },
     { name: "an edit of nothing", answers: [EDIT("a", "b"), SERVED("good")], live: "good", error: /no code yet/ },
+    { name: "complete code and an edit", answers: [`${HEAD}<b>quiz</b>\n${EDIT("a", "b").slice(HEAD.length)}`, SERVED("good")], live: "good", error: /no code yet.*without marker lines/ },
     { name: "still wrong", answers: [SERVED("bad"), SERVED("bad"), SERVED("good")], why: "code", error: /no luck/ },
     { name: "fine at once", answers: [SERVED("good")], live: "good" },
   ];

@@ -35,6 +35,13 @@ test("a waiting change is played part by part, told once, and leaves no frame be
   assert.deepEqual([s.told, s.frames.size], [[["j1", { check: { ok: true, saw: "s" }, worse: [] }]], 0]);
 });
 
+test("every part is dressed in the theme of the page", async () => {
+  const themes = [], s = setup((order) => { themes.push(order.theme); return order.kind === "look" ? LOOK : { ok: true, saw: "s" }; }, { html: "new", check: "", was: "old", box: [0, 0, 1, 1], theme: "<style>b{color:red}</style>" });
+  s.update(waits);
+  await sleep(20);
+  assert.deepEqual(themes, Array(2).fill("<style>b{color:red}</style>"));
+});
+
 test("a change that never ends is told as that, and messages from anywhere else are ignored", async () => {
   const s = setup(() => undefined);
   s.update(waits);

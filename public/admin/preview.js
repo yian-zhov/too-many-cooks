@@ -1,6 +1,7 @@
 // Shows what strangers made, and only on request. Their code runs in the stage: a frame of another origin without the rights of this one,
 // which has no network, no cookie and no way to this page but messages. Nothing it says makes this page do more than what is listed below.
 import { createLibrary } from "../libs.js";
+import { THEME } from "../place.js";
 import { film, pictureOf } from "../sticker-film.js";
 import { el } from "./draw.js";
 
@@ -13,8 +14,13 @@ const openLibrary = createLibrary(async (path) => {
   return res.text();
 });
 
+// A theme is only to be seen on something.
+const SAMPLE = `<h1>A title</h1><p>Some text with <a href="#">a link</a> and <code>code</code>.</p><button>A button</button> <input placeholder="A field"> <select><option>A choice</select><ul><li>One<li>Two</ul><table><tr><th>A<th>B<tr><td>1<td>2</table>`;
 // `past` keeps its scripts away from shared data, as in a replay.
-const sheetFor = ({ id, html, pieces: [{ page, name, box, rev }] }) => ({ ...NOTHING, page, pieces: [{ page, name, box, rev, html, jobId: id, run: id }] });
+function sheetFor({ id, html, pieces: [{ page, name, box, rev }] }) {
+  const it = { page, name, box, rev, html, jobId: id, run: id };
+  return { ...NOTHING, page, pieces: name === THEME ? [it, { ...it, name: "sample", html: SAMPLE }] : [it] };
+}
 
 export const canShow = ({ kind, html }) => kind === "sticker" || html !== null;
 

@@ -92,6 +92,9 @@ export function mergeText(base, live, next) {
 
 const pick = (base, live, next) => (next === base ? live : next);
 
+// Each of the four numbers of a box is a field of its own, so one side can move a piece while the other one makes it bigger.
+export const mergeBox = (base, live, next) => next.map((n, i) => pick(base?.[i], live[i], n));
+
 // Everything people asked for that has to stay: the later list, then what only the live one has.
 function keepBoth(base, live, next, most) {
   if (live === base || next === base || live === next) return pick(base, live, next);
@@ -100,13 +103,12 @@ function keepBoth(base, live, next, most) {
   return [next, ...more].join("\n").slice(0, most);
 }
 
-// The box and the notes of three versions of a piece; `base` is null if there was none. Each of the four numbers of a box is
-// a field of its own, so one side can move a piece while the other one makes it bigger.
+// The box and the notes of three versions of a piece; `base` is null if there was none.
 export function mergeFields(base, live, next) {
   const note = (piece, key) => piece?.notes?.[key] ?? "";
   const notes = Object.entries(NOTE_LIMITS).map(([key, most]) => {
     const three = [base, live, next].map((piece) => note(piece, key));
     return [key, key === "keep" ? keepBoth(...three, most) : pick(...three)];
   });
-  return { box: next.box.map((n, i) => pick(base?.box[i], live.box[i], n)), notes: Object.fromEntries(notes) };
+  return { box: mergeBox(base?.box, live.box, next.box), notes: Object.fromEntries(notes) };
 }

@@ -31,13 +31,14 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
   let loading = 0;
 
   // `next` is the version that takes over at the end, `kept` what the one before this left, `end` when the real time is up.
-  function open({ html, next, box, ms }, { kept, end = realNow() + ms } = {}) {
+  function open({ html, next, box, ms, theme }, { kept, end = realNow() + ms } = {}) {
     const [x, y, w, h] = box;
     errors = [];
     const outer = Object.assign(document.createElement("div"), { className: "piece" }), el = Object.assign(document.createElement("div"), { className: "inside" });
     outer.style.cssText = `left:${x}%;top:${y}%;width:${w}%;height:${h}%`;
     const root = el.attachShadow({ mode: "open" }), doc = new DOMParser().parseFromString(html, "text/html");
     const codes = [...doc.querySelectorAll("script")].map((s) => { s.remove(); return s.textContent; });
+    if (theme) { const skin = createSkin(window); skin.dress(root); skin.wear(theme); }
     root.append(...doc.head.childNodes, ...doc.body.childNodes);
     outer.append(el);
     document.body.append(outer);
@@ -90,7 +91,7 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
           scope.stop();
           for (const stop of stops.splice(0)) stop();
           outer.remove();
-          return open({ html: next, box }, { kept: left, end });
+          return open({ html: next, box, theme }, { kept: left, end });
         }),
         AsyncFunction, step: clock.step, breathe, errors, press: key("keydown"), release: key("keyup"), click, picture,
         async idle() { while (loading) { if (realNow() > end) throw SLOW; say({ beat: true }); await turn(); } },

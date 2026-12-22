@@ -154,6 +154,17 @@ test("the real stage draws what the page sends it, and its script gets no live d
   assert.equal(stage.heard.some((m) => m.shared), false);
 });
 
+test("a theme is shown on something it can dress, and what a prompt moved is listed", async () => {
+  const server = serverOf(), stage = await openStage(), item = server.things.get("bad");
+  server.things.set("bad", { ...item, html: "<style>button{color:red}</style>", moved: ["hat", "dog"], pieces: [{ ...item.pieces[0], name: "@theme", box: [0, 0, 100, 100] }] });
+  const { $, pick, click, frame, fromStage } = await open(server);
+  await pick(EVIL); await click($("show")); await fromStage({ ready: true });
+  await stage.send(frame().contentWindow.heard[0]);
+  const root = stage.outers()[0].children[0].shadowRoot;
+  assert.deepEqual([stage.outers().length, root.find("button").length, root.adoptedStyleSheets[0].text], [1, 1, "button{color:red}"]);
+  assert.match($("desk").textContent, /What it moved.*hat.*dog/);
+});
+
 test("a preview that hangs is closed, and the page goes on", async () => {
   const { $, pick, click, frame, fromStage, tickClock, document } = await open();
   await pick(EVIL); await click($("show")); await fromStage({ ready: true });

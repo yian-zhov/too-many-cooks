@@ -4,12 +4,17 @@ import { applyBad, isBad, NOTHING_BAD } from "./blame.mjs";
 import { jobOf } from "./takedown.mjs";
 import { idOfEvent } from "./world.mjs";
 
-const NEWEST = 5;
+const NEWEST = 5, NAMED = 6;
+
+function movedIn({ boxes }) {
+  const names = Object.keys(boxes), more = names.length - NAMED;
+  return `moved ${names.slice(0, NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
 
 // What a change says to the next model. Who asked is only "the visitor" or someone else.
 function entryOf(e, author, bad) {
   const { prompt, page, name, author: by } = e.piece ?? e;
-  const result = isBad(bad, e.piece ?? e) ? "froze browsers and was taken down" : e.back ? "this version was brought back, without what came after it" : e.t === "put" ? "live" : e.t === "held" ? "the room voted to keep the page" : "done";
+  const result = isBad(bad, e.piece ?? e) ? "froze browsers and was taken down" : e.t === "move" ? movedIn(e) : e.back ? "this version was brought back, without what came after it" : e.t === "put" ? "live" : e.t === "held" ? "the room voted to keep the page" : "done";
   return { prompt, mine: by === author, page, name: name ?? "*", result, at: e.at };
 }
 
@@ -23,7 +28,7 @@ export function pastOf({ events, failures, down, author, id }) {
     bad = applyBad(bad, e);
     if ((e.t === "remove" && here) || (e.t === "wipe" && id.startsWith(`${e.page}/`))) sameOne = false;
     if (e.t === "takedown" && down.has(e.job) && e.places.includes(id)) sameOne = false;
-    if (e.why || e.t === "takedown" || e.t === "allow" || down.has(jobOf(e))) continue; // The site's own doing, or taken down.
+    if (e.why || e.undo || e.t === "takedown" || e.t === "allow" || down.has(jobOf(e))) continue; // The site's own doing, nobody's prompt, or taken down.
     const by = (e.piece ?? e).author === author;
     if (here && sameOne && piece.length < NEWEST) piece.push(entryOf(e, author, bad));
     if (by && visitor.length < NEWEST) visitor.push(entryOf(e, author, bad));

@@ -1,4 +1,5 @@
 // Does the first call find the right piece, and does it know when to think? In the words people really use.
+import { THEME } from "../public/place.js";
 import { NEW } from "./eval-cases.mjs";
 import { FULL, MARIO, ME, MILK, OTHERS, SOMEONE } from "./eval-scenes.mjs";
 
@@ -12,6 +13,8 @@ const game = [...OTHERS, M1, M2, M3];
 const bug = about(game, "mario", true);
 const title = [...OTHERS, M1, mine("title", "把标题改成红色")], cat = [...OTHERS, M1, mine("cat", "把猫变大")], clock = [...OTHERS, M1, mine("clock", "加一个时钟")];
 const dressed = [...game, { name: "effects", box: [0, 0, 100, 100], author: SOMEONE, prompt: "换成迪斯科的感觉", html: "<style>.page{filter:hue-rotate(90deg)}</style>" }];
+const themed = [...game, { name: THEME, box: [0, 0, 100, 100], author: SOMEONE, prompt: "全部换成手写字", html: "<style>*{font-family:cursive!important}</style>" }];
+const move = about(game, "*", false), theme = about(game, THEME, false);
 
 export const TRIAGE_CASES = [
   // Has to think.
@@ -39,7 +42,6 @@ export const TRIAGE_CASES = [
   about(clock, "clock", false)("it-bigger-zh", "把它改大一点"),
   about(cat, "cat", false)("other-color-zh", "换个颜色"),
   about(game, "background", false)("dark-blue-zh", "把背景换成深蓝"),
-  about(game, "cat", false)("cat-left-zh", "把猫移到左边"),
   about(game, "title", false)("thinner-en", "make the title font thinner"),
   about(game, "title", false)("title-text-zh", "标题改成「今晚吃什么」"),
   about(game, NEW, false)("cloud-zh", "加一朵云"),
@@ -58,6 +60,20 @@ export const TRIAGE_CASES = [
   about(game, "rain", false)("rain-red-zh", "雨换成红色的"),
   about(game, "clock", false)("no-clock-zh", "把时钟删掉", { action: "remove" }),
   about(game, "*", false)("clear-en", "clear everything", { action: "wipe" }),
+  // Only where things lie. "The cat to the left" was a change of the piece until one prompt could move things without writing code.
+  move("cat-left-zh", "把猫移到左边", { action: "move" }),
+  move("clock-below-zh", "时钟挪到标题下面去", { action: "move" }),
+  move("breathing-room-en", "everything is so cramped, spread it out a little", { action: "move", think: null }),
+  about(FULL, "*", null)("tidy-memos-zh", "便签贴得乱七八糟,码整齐", { action: "move" }),
+  // One look for the insides of all pieces.
+  theme("neon-zh", "所有按钮和文字都换成霓虹灯招牌那种样子"),
+  theme("newspaper-en", "buttons, text, boxes: all of it like something printed in an old newspaper"),
+  about(themed, THEME, null)("bigger-letters-zh", "所有的字都再大一号,手写体留着"),
+  about(themed, THEME, false)("theme-off-zh", "手写字看腻了,恢复每样东西自己原来的样子", { action: "remove" }),
+  // Close to both, but one piece, the backdrop, or the page as one picture.
+  about(game, "title", false)("title-pixel-zh", "标题换成像素字体"),
+  about(game, "background", null)("pixel-city-zh", "背景换成一座像素风的城市"),
+  about(game, "effects", null)("old-cinema-en", "put a flickering old cinema look over the whole screen"),
   // Done to everything on the page. An ordinary piece cannot reach the others.
   about(game, "effects", null)("quake-zh", "整个网页像地震一样抖起来"),
   about(game, "effects", null)("silent-movie-en", "turn the entire site into a black and white silent movie"),

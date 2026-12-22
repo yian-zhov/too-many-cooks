@@ -115,8 +115,8 @@ const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", 
 const IMPORTS = files.imports(), PAGE = files.addressed(readFileSync(join(PUBLIC, "index.html"), "utf8")).replace("__IMPORTS__", () => IMPORTS);
 // The list of addresses is the only script that may be written into the page itself.
 const MAY_RUN = `; script-src 'self' 'sha256-${createHash("sha256").update(IMPORTS).digest("base64")}';`;
-const STAGE_PARTS = ["place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
-const TRIAL_PARTS = ["piece-scope.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
+const STAGE_PARTS = ["place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-glide.js", "stage-skin.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
+const TRIAL_PARTS = ["piece-scope.js", "stage-skin.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
 function inlined(...names) {
   const [html, ...parts] = names.map((name) => readFileSync(join(PUBLIC, name), "utf8"));
   return packed(html.replace("/* __PARTS__ */", () => parts.join("\n")));

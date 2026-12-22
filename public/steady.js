@@ -1,5 +1,7 @@
 // What the screen shows of a page that people fight over. Every change is live on the server at once;
 // here each piece changes at most once in STEADY_MS, and then to its newest version, so nothing flickers.
+import { isSame } from "./place.js";
+
 export const STEADY_MS = 2000;
 
 // `ok(piece)` is false for code that has hung this browser. It goes at once.
@@ -14,7 +16,7 @@ export function createSteady({ now = () => performance.now(), ok }) {
     for (const name of new Set([...newest.keys(), ...places.keys()])) {
       const piece = newest.get(name) ?? null, shown = places.get(name);
       const left = shown ? shown.since + STEADY_MS - now() : 0;
-      if (shown && shown.piece?.rev === piece?.rev) { if (piece || left > 0) next.push([name, shown]); }
+      if (shown && isSame(shown.piece, piece)) { if (piece || left > 0) next.push([name, shown]); }
       else if (left > 0 && (!shown.piece || ok(shown.piece))) { next.push([name, shown]); waits.push(left); }
       else next.push([name, { piece, since: now() }]);
     }

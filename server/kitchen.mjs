@@ -2,15 +2,18 @@
 // Each prompt takes two calls of the model: a cheap one that decides where it is going, and one that writes.
 // What was written with thought is tried in its author's browser. If it cannot be used or does not hold, it is written once more.
 // If others have changed the piece meanwhile, both changes are brought together; see landing.mjs.
-import { HOME, idOf } from "../public/place.js";
+import { HOME, idOf, NAME, THEME } from "../public/place.js";
 import { faultIn } from "./check-code.mjs";
+import { NO_CHANGE } from "./edits.mjs";
 import { createLanding } from "./landing.mjs";
+import { createBoxReader, movableOn } from "./moves.mjs";
 import { isSame, MOST_PROMPTS, REFUSALS, refused } from "./pages.mjs";
 import { pastOf } from "./past.mjs";
 import { createAnswerReader } from "./patch.mjs";
 import { createRecent } from "./recent.mjs";
 import { quoted } from "./runner.mjs";
 import { without } from "./takedown.mjs";
+import { themeFault } from "./theme.mjs";
 import { hiderOf } from "./cover.mjs";
 import { mergeNotes, NOTE_LIMITS } from "./notes.mjs";
 import { verdictOf } from "./trials.mjs";
@@ -28,7 +31,7 @@ const MAX_FAILURES = 300;
 
 // Viewers get one of these codes. An error's own words may hold anything, so they stay in the server's log.
 export const MODEL_FAILURES = { key: "model-key", balance: "model-balance", rate: "model-rate", declined: "declined" };
-const ANSWER_FAILURES = { ...Object.fromEntries(["too much code", "no code", "no plan", "unknown action", "unknown kind", "bad request", "bad target", "bad page"].map((m) => [m, "bad-answer"])), "bad code": "code" };
+const ANSWER_FAILURES = { ...Object.fromEntries(["too much code", "no code", "no plan", "unknown action", "unknown kind", "bad request", "bad target", "bad page"].map((m) => [m, "bad-answer"])), "bad code": "code", [NO_CHANGE]: "same" };
 export const FAILURES = [...new Set(["timeout", "broken", ...Object.values(MODEL_FAILURES), ...Object.values(ANSWER_FAILURES), ...REFUSALS])];
 const lookup = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 const codeOf = (err) => err.refusal ?? lookup(MODEL_FAILURES, err.kind) ?? lookup(ANSWER_FAILURES, err.message) ?? (err instanceof SyntaxError ? "bad-answer" : "broken");
@@ -81,7 +84,8 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
   // Asks once more for what an own recent answer did not do. Returns "gone", or what submit() does.
   function retry(author, jobId, cook, key = null) {
     const last = recent.find(author, jobId);
-    if (!last || world.down.has(jobId) || !world.pieces[idOf(last.plan.page, last.plan.target)]) return "gone";
+    const isThere = ({ action, page, target }) => (action === "move" ? movableOn(world.pieces, page).length > 0 : Boolean(world.pieces[idOf(page, target)]));
+    if (!last || world.down.has(jobId) || !isThere(last.plan)) return "gone";
     return submit(last.prompt, author, cook, last.plan.page, last, key);
   }
 
@@ -102,7 +106,11 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
     set(id, { bill: { calls, usd: calls.reduce((sum, c) => sum + c.usd, 0) } });
   };
 
-  const fault = (patch) => faultIn(patch, (code) => dryRun(idOf(patch.page, patch.target), code));
+  // Resolves to what is wrong with it, or to null. The reader of a move has checked all there is to check.
+  async function fault(patch) {
+    if (patch.action === "move") return null;
+    return patch.target === THEME ? themeFault(patch) : faultIn(patch, (code) => dryRun(idOf(patch.page, patch.target), code));
+  }
   const landing = createLanding({ world, fault });
 
   async function decide(id, { prompt, page, pieces, past, signal }) {
@@ -121,7 +129,7 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
     const order = { ...asked, pieces: without(asked.pieces, world.down), past: past() };
     const { plan, fix, signal } = order;
     set(id, { stage: plan.think ? "thinking" : "writing", since: now(), secs: 0, html: "", tail: "", chars: 0, redo: Boolean(fix) });
-    const reader = createAnswerReader({ plan, old: base, kept: fix?.kind === "check" ? fix.patch : null });
+    const reader = plan.action === "move" ? createBoxReader({ plan, pieces: asked.pieces }) : createAnswerReader({ plan, old: base, kept: fix?.kind === "check" ? fix.patch : null });
     let chars = 0;
     for await (const chunk of hidden.get(id).cook.write({ ...order, onUsage: count(id, fix ? "mend" : "write") })) {
       signal.throwIfAborted();
@@ -136,7 +144,7 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
       return error ? { error, answer: reader.raw } : { patch, answer: reader.raw, changes: reader.edited ? reader.raw : "" };
     } catch (err) {
       if (err.kind !== "mendable") throw err;
-      return { error: err.message, answer: reader.raw };
+      return { error: err.message, why: err.why, answer: reader.raw };
     }
   }
 
@@ -147,17 +155,17 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
   }
 
   // Plays a change that took thought, as it would go live now, against what is live. Resolves to { tried }, or to { error, live } if the
-  // two do not go together. The effects need a whole page, which a trial does not have.
+  // two do not go together. Effects, moves and themes need a whole page, which a trial does not have.
   async function play(id, n, { plan, patch, base }) {
-    if (!plan.think || patch.target === "effects") return { tried: null };
+    if (!plan.think || patch.target === "effects" || !NAME.test(patch.target)) return { tried: null };
     for (let k = 1; ; k++) {
       const { patch: draft, live, error } = await landing.fit(changeOf(id, { patch, base }));
       if (error) return { error, live };
       set(id, { stage: "trying", draft: `${id}#${n}.${k}` });
-      const { html, check, box } = draft, { stop } = hidden.get(id);
-      const tried = verdictOf(await tryOut({ jobId: id, author: jobs.get(id).author, html, check, was: live?.html ?? null, box, signal: stop.signal }), check);
+      const { html, check, box } = draft, { stop } = hidden.get(id), theme = world.pieces[idOf(patch.page, THEME)]?.html;
+      const tried = verdictOf(await tryOut({ jobId: id, author: jobs.get(id).author, html, check, was: live?.html ?? null, box, ...(theme && { theme }), signal: stop.signal }), check);
       stop.signal.throwIfAborted();
-      if (tried.result === "none" || landing.isStill(idOf(patch.page, patch.target), live)) return { tried };
+      if (tried.result === "none" || landing.isSameCode(idOf(patch.page, patch.target), live)) return { tried };
       // It has changed again. What failed most likely still does, but nobody has seen the new mixture work.
       if (k === MOST_PLAYS) return { tried: tried.result === "failed" ? tried : { result: "none", saw: "" } };
     }
@@ -187,11 +195,14 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
           if (!error) return;
         }
         fix = error ? { kind: "merged", error, live, answer: answer.answer } : { ...tried.fix, answer: answer.answer, patch: answer.patch };
-        if (error) base = live; // The next answer is about the code as it is now.
+        if (error) { // The next answer is about the piece as it is now: its code and where it lies.
+          base = live;
+          plan = { ...plan, box: live.box };
+        }
       } else fix = { kind: "code", ...answer };
       plan = { ...plan, think: true }; // What goes back is written with thought.
     }
-    if (!best) throw Object.assign(new Error("bad code"), { detail: fix.error });
+    if (!best) throw Object.assign(new Error(fix.why ?? "bad code"), { detail: fix.error });
     await land(true);
   }
 
@@ -210,7 +221,8 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
       stop.signal.throwIfAborted();
       if (plan.action === "put") mayOpen(id, plan.page); // The plan may name another page. The call that writes is the expensive one.
       set(id, { page: plan.page, target: plan.target, box: plan.box });
-      if (plan.action !== "put") {
+      if (plan.action === "move" && !movableOn(pieces, plan.page).length) return set(id, { stage: "gone" }); // Before the expensive call.
+      if (plan.action !== "put" && plan.action !== "move") {
         const { result } = world.land({ ...plan, prompt, author, jobId: id, key });
         set(id, { stage: result, page: plan.page, target: plan.target, box: plan.box, again: false, tried: null });
       } else {
@@ -227,9 +239,9 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
           const hider = hiderOf(plan, world.pieces);
           const tried = hider ? { result: "failed", saw: `${hider.name} covers the whole screen and hides this` } : done.tried;
           const notes = tried?.result === "failed" ? withOpen(patch.notes, tried.saw) : patch.notes;
-          recent.add({ jobId: id, author, prompt, plan: done.plan, changes: done.changes });
-          const { result } = world.land({ ...patch, ...landed, notes, prompt, author, jobId: id, key });
-          set(id, { stage: result, page: patch.page, target: patch.target, box: patch.box, again: true, tried: tried && { result: tried.result, saw: tried.saw } });
+          const { result } = world.land({ ...patch, ...landed, notes, prompt, author, jobId: id, key }), isLive = result === "live";
+          if (isLive) recent.add({ jobId: id, author, prompt, plan: done.plan, changes: done.changes });
+          set(id, { stage: result, page: patch.page, target: patch.target, box: patch.box, again: isLive, tried: tried && { result: tried.result, saw: tried.saw } });
         } });
       }
     } catch (err) {

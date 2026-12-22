@@ -6,7 +6,7 @@ import { tryPiece } from "./trial-play.js";
 const HANG_MS = 3000, PART_MS = 4000;
 const BROKEN = "BROKEN"; // The trial page itself does not start, so no other part would either.
 
-// `load(id)` resolves to { html, check, was, box } or null, `tell(id, result)` passes on what came out.
+// `load(id)` resolves to { html, check, was, box, theme? } or null, `tell(id, result)` passes on what came out.
 // `openFrame()` puts a hidden frame on the page, `lend(name)` resolves to the message with a library.
 export function createTrials({ page = globalThis, openFrame, load, tell, lend, now = () => performance.now(), every = (fn) => { const id = setInterval(fn, 250); return () => clearInterval(id); } }) {
   const begun = new Set();
@@ -35,8 +35,8 @@ export function createTrials({ page = globalThis, openFrame, load, tell, lend, n
   async function run(id) {
     const draft = await load(id);
     if (!draft) return; // Another tab was faster, or the time is up.
-    const { box } = draft;
-    const outcome = await tryPiece(draft, (kind, html, check, next) => play({ kind, html, check, next, box })).catch((e) => { if (e !== BROKEN) throw e; return null; });
+    const { box, theme } = draft;
+    const outcome = await tryPiece(draft, (kind, html, check, next) => play({ kind, html, check, next, box, theme })).catch((e) => { if (e !== BROKEN) throw e; return null; });
     await tell(id, outcome); // null: not tried.
   }
 

@@ -1,5 +1,6 @@
 // A scripted stand-in for the model: a few canned dishes, streamed at a model's pace. No network, no cost.
 import { setTimeout as sleep } from "node:timers/promises";
+import { NAME, THEME } from "../public/place.js";
 import { blocks, disco, door, gravity, knot, shopSign } from "./dishes-fx.mjs";
 import { guestbook, score } from "./dishes-shared.mjs";
 import { drawDemo } from "./sticker-demo.mjs";
@@ -36,7 +37,24 @@ const FIXED = [
   [/特效|迪斯科|disco|effects/i, "effects", WHOLE, disco],
 ];
 
+const PIXELS = `<style>
+:host{font-family:ui-monospace,monospace;letter-spacing:.02em}
+*{border-radius:0!important;text-shadow:none!important}
+h1,h2,h3,p,li,label,b{font-family:ui-monospace,monospace!important}
+button,input,select,textarea{font:800 1em/1.3 ui-monospace,monospace!important;background:#ffd60a!important;color:#0b0b0f!important;border:4px solid #0b0b0f!important;box-shadow:4px 4px 0 #0b0b0f!important}
+button:active{translate:4px 4px;box-shadow:none!important}
+:focus-visible{outline:4px solid #1746ff!important}
+</style>`;
+
+// Everything on the page in three columns, by name.
+function inColumns(pieces) {
+  const names = Object.keys(pieces).filter((name) => NAME.test(name) && !["background", "effects"].includes(name)).toSorted(), rows = Math.ceil(names.length / 3);
+  return Object.fromEntries(names.map((name, i) => [name, [2 + (i % 3) * 33, 10 + Math.floor(i / 3) * (86 / rows), 30, Math.max(8, 86 / rows - 3)]]));
+}
+
 function dish(p, pieces) {
+  if (/三列|three columns/i.test(p)) return [{ action: "move" }, JSON.stringify({ boxes: inColumns(pieces) })];
+  if (/主题|theme/i.test(p)) return /删|去掉|remove/i.test(p) ? [{ action: "remove", target: THEME }, ""] : [{ action: "theme" }, PIXELS];
   if (/商店|shop/i.test(p)) return [{ action: "put", page: "shop", target: "sign", box: [30, 20, 40, 40] }, shopSign];
   if (/死循环|infinite loop/i.test(p)) return [{ action: "put", target: "trap", box: [35, 60, 30, 20] }, `<b>trap</b><script>while (true) {}</script>`];
   if (/清空|全删|wipe/i.test(p)) return [{ action: "wipe" }, ""];
@@ -115,6 +133,7 @@ export function createDemoCook({ pace = 1 } = {}) {
     },
     async* write({ prompt, plan, pieces, signal }) {
       const [{ box }, html] = dish(prompt, onPage(pieces, plan.page));
+      if (plan.action === "move") return yield html;
       yield `${JSON.stringify({ box, notes: { is: `the demo's ${plan.target}` } })}\n`;
       for (let i = 0; i < html.length; i += 14) {
         await sleep(45 * pace, undefined, { signal });

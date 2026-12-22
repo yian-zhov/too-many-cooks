@@ -1,5 +1,5 @@
 // What the eval asks every model, and what a good answer looks like.
-import { HOME, idOf } from "../public/place.js";
+import { HOME, idOf, THEME } from "../public/place.js";
 
 const piece = (name, box, html) => ({ page: HOME, name, box, html, rev: 0 });
 export const PAGE = Object.fromEntries([
@@ -66,6 +66,6 @@ export function matches({ expect, pieces, uses, serves }, plan, patch) {
   if (!plan || plan.action !== expect.action || (expect.page && plan.page !== expect.page)) return false;
   if (uses && !uses.test(patch?.html)) return false;
   if (serves && !patch?.code) return false;
-  if (expect.target === NEW) return !["background", "effects"].includes(plan.target) && !Object.hasOwn(pieces, idOf(plan.page, plan.target));
+  if (expect.target === NEW) return !["background", "effects", THEME].includes(plan.target) && !Object.hasOwn(pieces, idOf(plan.page, plan.target));
   return plan.target === expect.target;
 }

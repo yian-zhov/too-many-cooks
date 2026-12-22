@@ -60,6 +60,9 @@ test("my work puts a version back where it was, or here", async () => {
   assert.deepEqual(buttons().map((b) => b.textContent), [t("put-here"), t("put-back"), t("put-here")]);
   await buttons()[0].onclick();
   assert.deepEqual(restores(), [{ rev: 3 }, { rev: 3 }, { rev: 3, page: "shop" }]);
+  works = [{ page: "shop", name: "*", live: null, versions: [{ rev: 4, prompt: "three columns", at: 0 }] }];
+  $("my-work").onclick(); await settle();
+  assert.deepEqual([buttons().map((b) => b.textContent), $("works-list").textContent.includes(t("piece-layout"))], [[t("put-back")], true], "a layout belongs to its page");
   works = [];
   $("my-work").onclick();
   await settle();

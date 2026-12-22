@@ -45,6 +45,8 @@ export class Node extends El {
   getRootNode() { return this.parent ? this.parent.getRootNode() : this; }
   replaceWith(other) { this.parent.insertBefore(other, this); this.remove(); }
   moveBefore(node) { this.append(node); }
+  animations = [];
+  animate(frames, options) { const run = { frames, options, cancel() {}, effect: { getComputedTiming: () => ({ progress: null }) } }; this.animations.push(run); return run; }
   closest(selector) { return selector === `#${this.id}` ? this : this.parent?.closest(selector) ?? null; }
   hasAttribute(name) { return name in this.attributes; }
 }
@@ -96,7 +98,7 @@ export async function openStage(globals = {}) {
     matchMedia: () => ({ matches: false }), setInterval: (fn, ms) => { const id = setInterval(fn, ms); id.unref(); return id; }, clearInterval, setTimeout, clearTimeout, performance,
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: (n) => { frames[n - 1] = null; },
     addEventListener: (type, fn, o) => (type === "message" ? ears.push(fn) : /^composition/.test(type) ? composing[type] = fn : listeners.addEventListener(type, fn, o)), removeEventListener() {},
-    navigator: { userActivation: { isActive: true } }, HTMLCanvasElement: Canvas, URL, Blob, OffscreenCanvas: class { getContext() {} }, ...globals,
+    navigator: { userActivation: { isActive: true } }, HTMLCanvasElement: Canvas, URL, Blob, OffscreenCanvas: class { getContext() {} }, CSSStyleSheet: class { text = ""; replaceSync(text) { this.text = text; } }, ...globals,
   };
   names.window = names;
   const dir = await mkdtemp(join(tmpdir(), "stage-")), file = join(dir, "stage.mjs");
