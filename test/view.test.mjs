@@ -41,6 +41,24 @@ test("a prompt beside a change is cut after whole lines", async () => {
   assert.match(body, /padding:0 14px;border:solid var\(--ink\);border-width:9px 0/);
 });
 
+test("in the header of a phone a short label is in the middle, in every engine", async () => {
+  const [, body] = (await read("style.css")).match(/\nheader :is\(#cut-off,#room\)\{([^}]*)\}/);
+  assert.match(body, /-webkit-line-clamp:3/);
+  // WebKit centers clamped lines with the first, and only in a box of a set height. Chromium and Firefox do it with the second.
+  for (const part of ["-webkit-box-pack:center", "align-content:center", "height:44px"]) assert.ok(body.split(";").includes(part), part);
+});
+
+test("the button of a bar above the prompt is as many rows high as there are texts beside it", async () => {
+  const css = await read("style.css"), has = (rule) => assert.ok(css.includes(`\n${rule}`), rule);
+  // A row without text gets a share of the button's height, so the text would sit above the middle.
+  has("#again button,#held button{grid-area:1/2;");
+  has("#again small:empty{display:none}");
+  has("#again:has(em,small:not(:empty)) button{grid-row:1/span 2}");
+  has("#again:has(em+small:not(:empty)) button{grid-row:1/span 3}");
+  has("#taken .back{grid-area:1/2/3;");
+  has("#taken li:not(:has(q)) .back{grid-row:1}");
+});
+
 test("on a phone the header is one bar of a fixed height, and all that is drawn on the page starts below it", async () => {
   const css = await read("style.css");
   const phone = css.match(/\n@media \(max-width:600px\)\{\n:root\{--bar:[^\n]*\n[\s\S]*?\n\}/)?.[0] ?? "";

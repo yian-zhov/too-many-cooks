@@ -61,6 +61,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:3;stroke-l
 #taken li:has(small) b{display:none} /* What went wrong matters more now. */
 #taken button{border:0;font-family:inherit;color:inherit;background:none}
 #taken .back{grid-area:1/2/3;min-height:44px;padding:8px 18px;border-radius:99px;background:var(--ink);color:var(--hot);font-weight:800;font-size:15px}
+#taken li:not(:has(q)) .back{grid-row:1} /* A row without text would push the text up. */
 #taken .back:disabled{opacity:.6}
 #taken .close{position:absolute;top:4px;inset-inline-end:4px;width:32px;height:32px;font-size:14px}
 #taken button:focus-visible{outline-color:var(--ink)}
@@ -71,7 +72,11 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:3;stroke-l
 #again small{grid-column:1;min-width:0;color:#a5a5b0;font-size:12px}
 #again em{grid-column:1;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;color:#ffb1aa;font-size:12px;font-style:normal;line-height:1.35}
 #held span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;font-size:13px;line-height:1.35}
-#again button,#held button{grid-area:1/2/span 3;min-height:44px;max-width:44vw;padding:6px 14px;border:0;border-radius:10px;background:#2a2a33;color:var(--paper);font-family:inherit;font-weight:700;font-size:13px;line-height:1.25}
+#again button,#held button{grid-area:1/2;min-height:44px;max-width:44vw;padding:6px 14px;border:0;border-radius:10px;background:#2a2a33;color:var(--paper);font-family:inherit;font-weight:700;font-size:13px;line-height:1.25}
+/* The button is as many rows high as there are texts beside it, for the same reason as in #taken. */
+#again small:empty{display:none}
+#again:has(em,small:not(:empty)) button{grid-row:1/span 2}
+#again:has(em+small:not(:empty)) button{grid-row:1/span 3}
 #again button:disabled{opacity:.6}
 
 /* The model in use, and my prompt that failed */
@@ -334,7 +339,7 @@ header #pages{min-width:44px;justify-content:center;gap:6px}
 #pages i{flex:none}
 #online{flex:none;flex-wrap:nowrap;gap:6px;font-size:0}
 #online small{position:absolute;font-size:0}
-header :is(#cut-off,#room){display:-webkit-box;-webkit-box-orient:vertical;-webkit-box-pack:center;-webkit-line-clamp:3;overflow:hidden;padding:0 8px;border:solid #0000;border-width:2px 0;font-size:11px;line-height:13px;overflow-wrap:anywhere} /* The border hides a fourth line, as in .tag. */
+header :is(#cut-off,#room){display:-webkit-box;-webkit-box-orient:vertical;-webkit-box-pack:center;align-content:center;-webkit-line-clamp:3;overflow:hidden;height:44px;padding:0 8px;border:solid #0000;border-width:2px 0;font-size:11px;line-height:13px;overflow-wrap:anywhere} /* The border hides a fourth line, as in .tag. WebKit centers with box-pack, and only at a set height; the others with align-content. */
 header #cut-off{background:var(--hot)}
 header #room{padding:0 6px}
 #my-work,#replay,#flag{flex:none;display:grid;place-items:center;place-content:center;width:44px;padding:0}
