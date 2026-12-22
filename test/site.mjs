@@ -50,6 +50,7 @@ export function createSite() {
           const state = read(data);
           seen.pieces = state.pieces;
           seen.jobs = state.jobs;
+          seen.people = state.people;
           seen.previews.push(...state.previews.map((p) => p.html));
           for (const j of state.jobs) {
             seen.stages.set(j.prompt, [...(seen.stages.get(j.prompt) ?? []), j.redo ? "redo" : j.stage]);

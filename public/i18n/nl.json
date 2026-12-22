@@ -123,6 +123,8 @@
   "key-other": "De aanbieder gaf geen antwoord. Probeer het opnieuw.",
   "key-change": "Andere sleutel",
   "reuse": "Aanpassen en opnieuw sturen",
+  "held": "Staat hier stil, want de pagina liep vast: {name}",
+  "held-run": "Probeer opnieuw",
   "change-back": "{name} is terug",
   "round": "Ronde {n}",
   "take-back": "Terughalen",

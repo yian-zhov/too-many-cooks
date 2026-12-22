@@ -86,16 +86,23 @@ export const AsyncFunction = (async () => {}).constructor;
 
 // The inner block lets a script declare a name it was given, such as `const self`.
 // Its last line names the script in the stack of every error it causes, whenever that is.
-const compile = (names, code, jobId = "") => new AsyncFunction(...names, `{${code}\n}\n//# sourceURL=piece:${jobId}`);
+// It takes all of `names` as one object. A list of them would go through methods that a piece can change, and with them what counts its time.
+const isOwn = Object.hasOwn;
+function compile(names, code, jobId = "") {
+  let list = "";
+  for (const name in names) if (isOwn(names, name)) list += `${name},`;
+  return new AsyncFunction(`var {${list}} = arguments[0]; {${code}\n}\n//# sourceURL=piece:${jobId}`); // As parameters they would be slower.
+}
 // Which version an error comes from, or undefined.
 export const jobIn = (error) => /\bpiece:([\w-]+)/.exec(error?.stack)?.[1];
 
-// Runs a script up to its first await at once. The promise ends with the script's top level.
-export async function runIn(names, code, jobId) {
-  await compile(Object.keys(names), code, jobId)(...Object.values(names));
+// Runs a script up to its first await at once. The promise ends with the script's top level. `count` is that of stage-pulse.js.
+export async function runIn(names, code, jobId, count = (names, code) => ({ names, code })) {
+  const all = count(names, code);
+  await compile(all.names, all.code, jobId)(all.names);
 }
 
 // Throws if the stage could not compile this script. Nothing is run.
 export function checkScript(code) {
-  compile(Object.keys(given(createScope({ document: {} }), {})), code);
+  compile(given(createScope({ document: {} }), {}), code);
 }

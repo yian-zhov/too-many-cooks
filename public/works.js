@@ -1,5 +1,6 @@
 // Everything I have made, and the way back for each version of it.
 // `restore(rev, page?)` resolves to "ok" or a word for why not.
+import { closeOutside } from "./light-dismiss.js";
 import { nameOf } from "./place.js";
 import { sayName } from "./timeline.js";
 
@@ -80,6 +81,7 @@ export function createWorks({ $, words, here, load, restore }) {
     refresh();
   }
 
+  closeOutside($("works"));
   $("my-work").onclick = () => {
     $("works").showModal();
     forget();

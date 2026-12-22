@@ -10,7 +10,9 @@ import { HOME, NAME, nameOf, pageOf, pathOf, THEME } from "./place.js";
 import { createPlaces } from "./places.js";
 import { createKeys } from "./keys.js";
 import { withoutKeys } from "./key-shape.js";
+import { createHeld, createHeldNote } from "./held.js";
 import { createLead } from "./lead.js";
+import { createLedger, STUCK_MS } from "./ledger.js";
 import { createLibrary } from "./libs.js";
 import { createNotes } from "./notes.js";
 import { createOffers } from "./offers.js";
@@ -60,7 +62,7 @@ async function getJson(path, signal) {
   if (!res.ok) throw new Error(`${path} answered ${res.status}`);
   return res.json();
 }
-const HANG_MS = 3000, MY_JOBS = 300;
+const LOOK_MS = 500, MY_JOBS = 300;
 
 let myJobs = new Set(JSON.parse(localStorage.jobs ?? "[]")); // My stickers' ids are among them.
 function remember(id) {
@@ -87,6 +89,7 @@ const reactions = createReactions({ $, onDraw: fitNotes, storage: localStorage, 
 let frame, ready = false, lastBeat = 0, running = null; // { job, run } of the turn that is on: the version on screen, and the job its script is from
 let stageNo = Math.floor(Math.random() * 1e9); // Random, so a reload or a second tab does not meet a stuck process.
 let sheetNo = 0;
+let seal; // What the stage puts on all it says. A piece on it does not know it, so it cannot say that another one hung.
 let scripts = []; // [job id, run] of what runs on the stage, the last started last, as it said when it drew the last sheet.
 let stagePage = null; // The page whose shared data the stage has.
 const pace = createPace();
@@ -94,7 +97,8 @@ let playsAt = 0, resting; // When the stage may start to play, and the timer unt
 let touched = false; // The visitor clicked or pressed a key on this stage.
 let getsKeyboard = false; // It was in the stage before this one. A frame keeps it only once its page is there.
 let from = null; // Where on the screen the page being visited opens from.
-const banned = new Set(); // Scripts that hung this browser, by their run: a version with another color would only bring them back.
+const held = createHeld({ storage: localStorage }), ledger = createLedger({ storage: localStorage, session: sessionStorage });
+let careful = false; // Something hung and nobody knows what, so on this stage every script waits for its turn, also for each frame.
 let drawn = new Set(); // The jobs this stage has drawn something of.
 
 // What the keeper takes down leaves everything this browser holds, at once.
@@ -109,7 +113,7 @@ const down = createDown({ load: () => getJson("/history"), onChange(news) {
   // A script may have left something outside its own piece, so only a new stage is surely without it.
   if ([...went].some((job) => drawn.has(job))) openStage();
 } });
-const ok = (p) => !banned.has(p.run) && !down.has(p.jobId);
+const ok = (p) => !held.has(p.run) && !down.has(p.jobId);
 const steady = createSteady({ ok });
 let repaint = null; // A piece on screen is due for its newest version then.
 
@@ -155,11 +159,12 @@ function newFrame(path) {
   return it;
 }
 function openStage(wait = 0) {
-  ready = false; running = null; lastBeat = performance.now();
+  ready = false; setRunning(null); lastBeat = performance.now();
   clearTimeout(resting);
   playsAt = lastBeat + wait;
   touched = getsKeyboard = false;
   scripts = [];
+  seal = undefined;
   stagePage = null;
   drawn = new Set();
   entered.clear();
@@ -186,7 +191,7 @@ function play() {
 }
 
 const entered = createEntered({ page: globalThis, document, frame: () => frame, show: (on) => $("stage").classList.toggle("entered", on) });
-createLead({ page: globalThis, document, frame: () => frame, tell: tellStage });
+const lead = createLead({ page: globalThis, frame: () => frame, tell: tellStage });
 $("skip").onclick = () => $(replay.open ? "seek" : "prompt").focus();
 
 const tryMine = trialsFor({ newFrame, post, lend: openLibrary, draftAt: (id) => `/draft?me=${me}&id=${id}` });
@@ -212,7 +217,8 @@ function paint() {
   const sheet = view
     ? { ...NOTHING, ...view, past: true, pieces: view.pieces.filter(ok), after: view.after.filter(ok) }
     : { ...NOTHING, page, pieces: now.pieces, duels: state.duels, previews: state.previews };
-  const numbered = { ...sheet, no: ++sheetNo };
+  const numbered = { ...sheet, no: ++sheetNo, careful };
+  heldNote.show(view ? [] : pieces);
   drawn = new Set([...drawn, ...[...sheet.pieces, ...sheet.after].map((p) => p.jobId), ...sheet.previews.map((p) => p.id)]);
   // The first sheet of a page brings its shared data along: the scripts of two pages must not see each other's.
   const first = !view && stagePage !== page;
@@ -220,8 +226,12 @@ function paint() {
   if (first) { stagePage = page; from = null; }
 }
 
-// For a stage that hung with no turn on: a timer or an event did it, most likely in the script that started last.
-// The list comes from the stage, where the crowd's code runs, so it may be anything.
+function setRunning(next) {
+  if (next) ledger.begin(next.run); else if (running) ledger.end();
+  running = next;
+}
+
+// The script that started last. The list comes from the stage, where the crowd's code runs, so it may be anything.
 function newestScript() {
   const last = Array.isArray(scripts) ? scripts.at(-1) : null;
   return Array.isArray(last) && typeof last[1] === "string" ? last[1] : undefined;
@@ -229,6 +239,8 @@ function newestScript() {
 
 addEventListener("message", ({ source, data }) => {
   if (source !== frame.contentWindow || !data) return;
+  if (data.ready) seal ??= data.seal; // Until then it has nobody's code.
+  if (data.seal !== seal) return;
   lastBeat = performance.now();
   if (data.ready && !ready) {
     if (getsKeyboard) frame.focus();
@@ -238,9 +250,11 @@ addEventListener("message", ({ source, data }) => {
   if (data.touched && navigator.userActivation.isActive) touched = true;
   if (data.again && touched) { stageLeft(); return; } // "Play again" in a piece. The next one needs another click.
   if (data.secret) beware.show();
-  if (data.drawn) scripts = data.scripts;
-  if (data.running) { running = { job: data.running, run: data.script }; tellStage({ go: running.job }); }
-  if (data.ran === running?.job) running = null;
+  if (data.before) lead.asked(data.before);
+  if (data.drawn) { scripts = data.scripts; tellLedger(); }
+  if (data.running) { setRunning({ job: data.running, run: data.script }); tellStage({ go: running.job }); } // Written down first: after the go it may be too late.
+  if (data.ran === running?.job) setRunning(null);
+  if (typeof data.stuck === "string" && !held.has(data.stuck)) { blame(data.stuck); paint(); } // It ended by itself, see stage-pulse.js. The others go on.
   // Nothing on a replayed page may write to the live data, whatever its code sends.
   if (data.shared && !replay.view) link.take(data.shared);
   if (data.lib) lend(data.lib);
@@ -249,18 +263,33 @@ addEventListener("message", ({ source, data }) => {
   if (data.visit && !replay.open && NAME.test(data.visit) && navigator.userActivation.isActive) visit(data.visit, { at: placeOf(data.at) });
 });
 
-// The crowd's code can hang its own process, not this one. Drop the stage, skip the culprit, go on.
+// For what stage-pulse.js cannot end. Where the stage has a process of its own, this page goes on: it drops the stage and opens a new one.
+// Where it has none, this page stands still as well, and the one that is loaded after it reads what ledger.js has kept.
+// Only a script whose turn it was is to blame, for everyone. If there was none, the next stage gives turns for everything. Should that hang
+// outside of a turn, too, the script that started last is held back in this browser alone, so that it comes to an end.
+let lastLook = performance.now();
 setInterval(() => {
-  if (document.hidden) { lastBeat = performance.now(); return; }
-  if (performance.now() - lastBeat >= HANG_MS) dropStage();
-}, 500);
+  const now = performance.now(), slept = now - lastLook > 3 * LOOK_MS; // This page itself was busy or asleep, and what the stage has said meanwhile is not read yet.
+  lastLook = now;
+  ledger.alive();
+  if (document.hidden || slept) { lastBeat = now; return; }
+  if (now - lastBeat >= STUCK_MS) dropStage();
+}, LOOK_MS);
+function blame(run, more) { held.add(run); post("/crash", { run, ...more }); }
 function dropStage() {
-  // A stage that never got ready ran nobody's code, so nobody is to blame.
-  const culprit = ready && (running ? running.run : newestScript());
-  if (culprit) { banned.add(culprit); post("/crash", { run: culprit }); }
+  if (ready) { // A stage that never got ready ran nobody's code.
+    if (running) blame(running.run); else unexplained(careful, newestScript());
+  }
   openStage();
 }
-document.addEventListener("visibilitychange", () => { lastBeat = performance.now(); });
+function unexplained(wasCareful, newest) {
+  if (wasCareful && typeof newest === "string") held.add(newest);
+  careful = true;
+}
+function tellLedger() { ledger.stage({ careful, newest: newestScript() }); }
+document.addEventListener("visibilitychange", () => { lastBeat = performance.now(); ledger.show(!document.hidden); });
+addEventListener("pagehide", () => ledger.leave());
+addEventListener("pageshow", ({ persisted }) => { if (persisted) ledger.show(!document.hidden); });
 
 // The key is read from storage only in keys.js, and goes only to /prompt, /sticker, /translate and /key. The stage never hears of it.
 const keys = createKeys({ providers: menu.providers, storage: localStorage });
@@ -370,6 +399,7 @@ async function askAgain(id) {
   }
 }
 const again = createAgain({ $, words, ask: askAgain, onDraw: fitNotes });
+const heldNote = createHeldNote({ $, words, held, onFree: paint, onDraw: fitNotes });
 const works = createWorks({ $, words, here: () => site.page, load: () => getJson(`/mine?me=${me}`), restore });
 const taken = createTaken({ $, words, isMine, here: () => site.page, restore, onDraw: fitNotes });
 
@@ -414,6 +444,7 @@ addEventListener("languagechange", async () => {
   votes.retell();
   taken.retell();
   again.retell();
+  heldNote.retell();
   works.retell();
   feed.retell();
   panel.retell();
@@ -456,7 +487,7 @@ const upgrade = createUpgrade({ $, storage: sessionStorage, reload: () => locati
 const site = createSite({
   version: $("version").content,
   onNewer: upgrade.start,
-  open: (page) => new EventSource(`/events?me=${me}&page=${page}`),
+  open: (page) => new EventSource(`/events?me=${me}&tab=${ledger.id}&page=${page}`),
   onState(s, first) {
     const { page } = s, here = (one) => one.page === page;
     if (s.news) down.read(s.news); // First, so that nothing below shows what has just been taken down.
@@ -522,6 +553,9 @@ $("replay").onclick = () => {
   paint();
 };
 
+// What the page before this one could not say any more.
+for (const { run, tab, ms } of ledger.left.stuck) blame(run, { tab, ms });
+if (ledger.left.silent) unexplained(ledger.left.silent.careful, ledger.left.silent.newest);
 openStage();
 const shared = JSON.parse($("share-of").textContent); // What the link that was followed shows: { page, rev } or { page, play }, or null.
 site.visit(shared ? shared.page : pageOf(location.pathname));

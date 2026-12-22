@@ -4,7 +4,7 @@
 #aim{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 /* The notes with the button in their corner, or above the open tray. Clicks beside them still reach the page. */
 #ask,#above,#notes{pointer-events:none}
-#line,#tray,#pack,#react,#notes li,#burnt,#again{pointer-events:auto}
+#line,#tray,#pack,#react,#notes li,#burnt,#again,#held{pointer-events:auto}
 #above{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;margin-bottom:8px}
 #notes{grid-area:1/1/2/3;align-self:end;min-width:0}
 #tray{grid-area:2/1}

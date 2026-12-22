@@ -122,6 +122,8 @@
   "key-other": "服務商沒有回應，再試一次",
   "key-change": "換 key",
   "reuse": "改一改再送",
+  "held": "把頁面卡住了，在你這裡先停掉：{name}",
+  "held-run": "再試一次",
   "change-back": "{name} 回來了",
   "round": "第 {n} 回合",
   "take-back": "搶回來",

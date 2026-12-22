@@ -124,6 +124,8 @@
   "key-other": "Le fournisseur n’a pas répondu. Réessayez.",
   "key-change": "Changer de clé",
   "reuse": "Modifier et renvoyer",
+  "held": "Arrêté ici, car la page s’est figée : {name}",
+  "held-run": "Réessayer",
   "change-back": "{name} est de retour",
   "round": "Manche {n}",
   "take-back": "Récupérer",

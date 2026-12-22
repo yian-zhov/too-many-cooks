@@ -40,3 +40,16 @@ test("a prompt beside a change is cut after whole lines", async () => {
   // Overflow shows in the padding, so a third line would peep out there. A border hides it.
   assert.match(body, /padding:0 14px;border:solid var\(--ink\);border-width:9px 0/);
 });
+
+test("on a phone the header is one bar of a fixed height, and all that is drawn on the page starts below it", async () => {
+  const css = await read("style.css");
+  const phone = css.match(/\n@media \(max-width:600px\)\{\n:root\{--bar:[^\n]*\n[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(phone, /\nheader\{[^}]*height:var\(--bar\)[^}]*flex-wrap:nowrap/);
+  assert.match(css, /\n#view\{[^}]*inset:var\(--bar,0px\) 0 0;/);
+  assert.match(css, /\n\.trial\{[^}]*inset:var\(--bar,0px\) 0 0;[^}]*height:calc\(100% - var\(--bar,0px\)\)/, "a change is tried at the size it will have");
+  assert.equal(css.split("--bar:").length, 2, "nowhere else, so nothing changes in a wider window");
+});
+
+test("what is drawn over the page is measured on its own canvas: the page can be lower than the window", async () => {
+  for (const name of ["fx.js", "reaction-sky.js"]) assert.equal(/inner(Width|Height)/.test(await read(name)), false, name);
+});

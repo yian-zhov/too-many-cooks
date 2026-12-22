@@ -21,6 +21,8 @@ import { checkKey, createKeyCook, menuFor, ModelError, PROVIDERS } from "./cook-
 import { createKeyMark, loadSalt, publicId } from "./identity.mjs";
 import { createLimiter } from "./limiter.mjs";
 import { originsFor } from "./origins.mjs";
+import { createHung } from "./hung.mjs";
+import { createTabs } from "./tabs.mjs";
 import { createTrials } from "./trials.mjs";
 import { createTranslator } from "./translate.mjs";
 import { createFaults } from "./faults.mjs";
@@ -35,6 +37,7 @@ import { downIn } from "./takedown.mjs";
 import { readJson, send } from "./http.mjs";
 import { holdsKey, saysKey } from "../public/key-shape.js";
 import { REACTIONS } from "../public/reaction-set.js";
+import { STUCK_MS } from "../public/ledger.js";
 import { LIBS } from "../public/libs.js";
 import { HOME, NAME, pageOf } from "../public/place.js";
 
@@ -90,14 +93,16 @@ const mayDraw = createLimiter({ perSecond: 0.1, burst: 3 });
 const mayTranslate = createLimiter({ perSecond: 0.5, burst: 10 });
 const translator = createTranslator({ history });
 const { pack, save: saveUses } = openPack(LOG);
-const studio = createStudio({ add: pack.add });
+const packChanged = () => { list = null; }; // What sendPack keeps is out of date.
+const studio = createStudio({ add(sticker) { pack.add(sticker); packChanged(); } });
 const reactions = createReactions({ knows: (kind) => REACTIONS.has(kind) || pack.has(kind), used: pack.used, news: pack.news });
 const PUBLIC = join(ROOT, "public"), BUILD = buildOf(PUBLIC, MENU);
 const page = createLive({ build: BUILD, world, kitchen, data, history, visit: runner.visit, reactions, goneStickers: () => pack.down });
-const desk = createDesk({ world, kitchen, pack, data, reactions, reports: openReports(LOG), packChanged: () => { list = null; } });
+const desk = createDesk({ world, kitchen, pack, data, reactions, reports: openReports(LOG), packChanged });
 const admin = createAdmin({ key: adminKey, desk });
 setInterval(page.tick, TICK_MS);
-const crashes = new Map(); // the run of a script that hung -> viewer ids
+const tabs = createTabs();
+const hung = createHung({ isLive: (run) => Object.values(world.pieces).some((p) => p.run === run), takeDown: world.quarantineScript });
 
 // Shared data is written whole, at most once a second: a game changes it far too often for a log of every step.
 let savedRev = data.rev;
@@ -112,12 +117,12 @@ setInterval(saveUses, SAVE_MS);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { runner.close(); save(); saveUses(); process.exit(0); });
 
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
-const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "key-shape.js", "own-key.js", "beware.js", "lead.js", "pace.js", "panel.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
+const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "key-shape.js", "own-key.js", "beware.js", "lead.js", "ledger.js", "held.js", "pace.js", "panel.js", "light-dismiss.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
 const IMPORTS = files.imports(), PAGE = files.addressed(readFileSync(join(PUBLIC, "index.html"), "utf8")).replace("__IMPORTS__", () => IMPORTS);
 // The list of addresses is the only script that may be written into the page itself.
 const MAY_RUN = `; script-src 'self' 'sha256-${createHash("sha256").update(IMPORTS).digest("base64")}';`;
-const STAGE_PARTS = ["key-shape.js", "stage-doors.js", "stage-guard.js", "stage-stay.js", "place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-glide.js", "stage-skin.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
-const TRIAL_PARTS = ["stage-doors.js", "piece-scope.js", "stage-skin.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
+const STAGE_PARTS = ["lib/meriyah-7.4.7/meriyah.umd.min.js", "stage-pulse.js", "key-shape.js", "stage-doors.js", "stage-guard.js", "stage-stay.js", "place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-glide.js", "stage-skin.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
+const TRIAL_PARTS = ["lib/meriyah-7.4.7/meriyah.umd.min.js", "stage-pulse.js", "stage-doors.js", "piece-scope.js", "stage-skin.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
 function inlined(...names) {
   const [html, ...parts] = names.map((name) => readFileSync(join(PUBLIC, name), "utf8"));
   return packed(html.replace("/* __PARTS__ */", () => parts.join("\n")));
@@ -152,7 +157,7 @@ function drawSticker(res, author, { prompt, cook }) {
   return end.then(() => { if (open) res.end(); });
 }
 
-// The pack is the same for everyone and changes with every throw, so it is written at most once in two seconds.
+// The pack is the same for everyone and changes with every throw, so it is written at most once in two seconds, and when a sticker comes or goes.
 const LIST_MS = 2000, KEPT = "private, no-cache";
 let list = null; // { at, text, small }
 function sendPack(req, res) {
@@ -260,10 +265,10 @@ async function handle(req, res) {
       return send(res, REPORTED[result], result === "ok" ? {} : { error: result });
     }
     if (url.pathname === "/crash") {
-      const { run } = body, voters = (crashes.get(run) ?? new Set()).add(viewer);
-      crashes.set(run, voters);
-      // Half the room must agree, so one liar cannot remove a piece.
-      if (voters.size >= Math.ceil(page.count / 2) && world.quarantineScript(run)) crashes.delete(run);
+      const { run, tab, ms } = body;
+      // Told by the page after the one that hung. If that one was gone at once, it crashed or was closed, and nothing hung.
+      if (tab !== undefined && tabs.stoodFor(viewer, tab, ms) < STUCK_MS) return send(res, 200, {});
+      hung.vote(viewer, run);
       return send(res, 200, {});
     }
     if (url.pathname === "/tried") return send(res, trials.answer(viewer, body.id, body.result) ? 200 : 410, {});
@@ -289,6 +294,7 @@ async function handle(req, res) {
   if (url.pathname === "/events") {
     const small = takesGzip(req);
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", vary: "accept-encoding", ...(small && { "content-encoding": "gzip" }) });
+    if (viewer) for (const leave of [tabs.open(viewer, String(url.searchParams.get("tab") ?? "").slice(0, 40)), hung.open(viewer)]) res.on("close", leave);
     return page.join(res, viewer, pageAsked, small);
   }
   // Asked for when a browser's language changes while the page is open.

@@ -124,6 +124,8 @@
   "key-other": "Il fornitore non ha risposto. Riprova.",
   "key-change": "Cambia chiave",
   "reuse": "Modifica e reinvia",
+  "held": "Fermo qui perché ha bloccato la pagina: {name}",
+  "held-run": "Riprova",
   "change-back": "È tornato: {name}",
   "round": "Round {n}",
   "take-back": "Riprenditelo",

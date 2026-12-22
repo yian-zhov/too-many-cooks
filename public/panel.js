@@ -1,4 +1,6 @@
 // The dialog where a player picks a model and pastes their key. A key is kept only after its provider accepted it.
+import { closeOutside } from "./light-dismiss.js";
+
 const VERDICTS = { key: "key-bad", balance: "key-empty", rate: "key-rate", other: "key-other" };
 
 // check(provider, apiKey) resolves to { valid, kind }. onReady runs when a waiting prompt can be sent, or what open() was given as `ready`.
@@ -98,6 +100,7 @@ export function createPanel({ $, words, providers, keys, check, onReady }) {
   }
 
   $("model").onclick = () => open();
+  closeOutside($("panel"));
   $("panel").addEventListener("close", () => { waiting = false; startOver(); });
   $("apikey").oninput = ({ inputType }) => {
     trip = null;

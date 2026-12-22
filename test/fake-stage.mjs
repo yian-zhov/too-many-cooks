@@ -81,9 +81,9 @@ export const parse = (html, nodeFor) => {
 
 // `globals` are added to the window. `heard` holds every message from the stage except heartbeats.
 export async function openStage(globals = {}) {
-  const heard = [], ears = [], frames = [], composing = {}; // The last has the stage's own listeners, because no event made here counts as trusted.
+  const heard = [], seals = new Set(), ears = [], frames = [], composing = {}; // The last has the stage's own listeners, because no event made here counts as trusted.
   const listeners = new EventTarget();
-  const shell = { postMessage: (m) => { if (!m.beat) heard.push(m); } };
+  const shell = { postMessage: ({ seal, ...m }) => { seals.add(seal); if (!m.beat) heard.push(m); } };
   const html = new Node("html"), body = new Node("body");
   html.append(body);
   // Its own canvas class, because the stage changes how a canvas gives out contexts.
@@ -96,7 +96,7 @@ export async function openStage(globals = {}) {
   });
   const names = {
     ...inputs, Math, Date, document, parent: shell, innerWidth: 1000, innerHeight: 500, DOMParser: class { parseFromString(text) { return parse(text, nodeFor); } },
-    matchMedia: () => ({ matches: false }), setInterval: (fn, ms) => { const id = setInterval(fn, ms); id.unref(); return id; }, clearInterval, setTimeout, clearTimeout, queueMicrotask, stop() {}, performance,
+    matchMedia: () => ({ matches: false }), setInterval: (fn, ms) => { const id = setInterval(fn, ms); id.unref(); return id; }, clearInterval, setTimeout, clearTimeout, queueMicrotask, stop() {}, performance, MessageChannel: Channel,
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: (n) => { frames[n - 1] = null; },
     addEventListener: (type, fn, o) => (type === "message" ? ears.push(fn) : /^composition/.test(type) ? composing[type] = fn : listeners.addEventListener(type, fn, o)), removeEventListener() {},
     navigator: { userActivation: { isActive: true } }, HTMLCanvasElement: Canvas, URL, Blob, OffscreenCanvas: class { getContext() {} }, CSSStyleSheet: class { text = ""; replaceSync(text) { this.text = text; } }, ...globals,
@@ -107,7 +107,8 @@ export async function openStage(globals = {}) {
   (await import(file)).default(names);
   await rm(dir, { recursive: true });
   // A browser runs what a listener resolved before it calls the next one.
-  const send = async (data) => { for (const ear of ears) { ear({ source: shell, data }); await tick(); } };
+  const hear = async (e) => { for (const ear of ears) { ear(e); await tick(); } };
+  const send = (data) => hear(new inputs.MessageEvent("message", { isTrusted: true, source: shell, data }));
   const sheet = (more) => ({ page: "home", enter: null, past: false, pieces: [], after: [], changed: [], split: 50, duels: [], previews: [], no: 1, ...more });
   let answered = 0;
   // Says go for every turn, as the shell does, until the stage has nothing more to run. Returns whose turns they were.
@@ -122,7 +123,8 @@ export async function openStage(globals = {}) {
   const isWreck = (el) => el.classList.contains("wreck");
   const outers = () => [...body.children[0].children].filter((el) => !isWreck(el));
   const wrecks = () => [...body.children[0].children].filter(isWreck);
-  return { realContext, composing, heard, send, sheet, letRun, outers, wrecks, document, names, listeners, async frame() { const now = frames.splice(0); for (const fn of now) fn?.(performance.now()); await tick(); } };
+  return { realContext, composing, heard, seals, hear, send, sheet, letRun, outers, wrecks, document, names, listeners, async frame() { const now = frames.splice(0); for (const fn of now) fn?.(performance.now()); await tick(); } };
 }
 let jobs = 0;
+class Channel { port1 = {}; port2 = { postMessage: (data) => setImmediate(() => this.port1.onmessage({ data })) }; } // Does not keep the test alive.
 export const piece = (name, html, more) => ({ page: "home", name, box: [0, 0, 50, 50], html, rev: ++jobs, jobId: `job-${name}`, run: more?.jobId ?? `job-${name}`, ...more });

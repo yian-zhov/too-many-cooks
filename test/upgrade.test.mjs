@@ -109,7 +109,7 @@ test("what is typed up to the last moment, the cursor and the page are there aga
   assert.deepEqual([value, selectionStart, selectionEnd, document.activeElement === next.$("prompt")], ["half a sentence", 5, 6, true]);
   assert.equal(next.$("place-name").value, "att");
   assert.match(next.source().url, /page=shop$/);
-  assert.equal(JSON.stringify(next.session), "{}", "used once");
+  assert.equal(next.session.getItem("typed"), null, "used once");
   next.send("version", "v2"); next.news();
   assert.equal(next.reloads, 0);
 });
@@ -118,7 +118,7 @@ test("a page that is left for another reason writes nothing down", async () => {
   const p = await openPage();
   p.$("prompt").value = "half";
   p.page.dispatchEvent(new Event("pagehide"));
-  assert.equal(JSON.stringify(p.session), "{}");
+  assert.equal(p.session.getItem("typed"), null);
 });
 
 test("the version stands for what browsers are sent: any file, its name, and the menu", async (t) => {

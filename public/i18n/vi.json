@@ -122,6 +122,8 @@
   "key-other": "Nhà cung cấp không trả lời. Hãy thử lại.",
   "key-change": "Đổi khóa",
   "reuse": "Sửa rồi gửi lại",
+  "held": "Đã dừng ở đây vì làm treo trang: {name}",
+  "held-run": "Thử lại",
   "change-back": "{name} đã trở lại",
   "round": "Hiệp {n}",
   "take-back": "Giành lại",

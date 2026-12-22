@@ -32,7 +32,7 @@ class Style {
 export class El extends EventTarget {
   constructor(tag) {
     super();
-    Object.assign(this, { tagName: tag, localName: tag, nodes: [], parent: null, attributes: {}, dataset: {}, style: new Style(), value: "", hidden: false, open: false, scrollTop: 0, clientWidth: 600 });
+    Object.assign(this, { tagName: tag, localName: tag, nodes: [], parent: null, attributes: {}, dataset: {}, style: new Style(), value: "", hidden: false, open: false, scrollTop: 0, clientWidth: 600, clientHeight: 400 });
     const names = new Set();
     this.classList = { add: (...n) => n.forEach((x) => names.add(x)), remove: (...n) => n.forEach((x) => names.delete(x)), toggle: (n, on) => (on ? names.add(n) : names.delete(n)), contains: (n) => names.has(n) };
     this.names = names;

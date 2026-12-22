@@ -122,6 +122,8 @@
   "key-other": "服务商没有回应，再试一次",
   "key-change": "换 key",
   "reuse": "改一改再发",
+  "held": "把页面卡住了，在你这里先停掉：{name}",
+  "held-run": "再试一次",
   "change-back": "{name} 回来了",
   "round": "第 {n} 回合",
   "take-back": "抢回来",

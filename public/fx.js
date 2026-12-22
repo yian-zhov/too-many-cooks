@@ -9,7 +9,7 @@ export function createFx(canvas) {
 
   function size() {
     const d = Math.min(devicePixelRatio, 2);
-    W = innerWidth; H = innerHeight;
+    W = canvas.clientWidth; H = canvas.clientHeight; // On a phone the page is lower than the window.
     canvas.width = W * d; canvas.height = H * d;
     g.setTransform(d, 0, 0, d, 0, 0);
   }

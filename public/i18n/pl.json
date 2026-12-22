@@ -125,6 +125,8 @@
   "key-other": "Dostawca nie odpowiedział. Spróbuj ponownie.",
   "key-change": "Zmień klucz",
   "reuse": "Popraw i wyślij ponownie",
+  "held": "Zatrzymane tutaj, bo zawiesiło stronę: {name}",
+  "held-run": "Spróbuj ponownie",
   "change-back": "Wraca {name}",
   "round": "Runda {n}",
   "take-back": "Odzyskaj",

@@ -17,7 +17,7 @@ One web page, one AI button, and everyone changes the same page at the same time
 - Players pick a model, paste their own API key and pay for their own prompts. Without a key anyone can still watch, vote and play.
 - Pieces can share data, so the crowd can make guestbooks, scoreboards and games for many players.
 - The interface follows the browser's language. The crowd's own words are never translated.
-- The crowd's code runs in a sandboxed iframe on another origin. If it hangs, the shell drops that stage, skips the script it holds responsible, and opens a new one. Once half of the connected viewers report the same script, the server takes it down for everyone. A script is known by the prompt that last changed it (`run`), so a version that only got another color goes with it.
+- The crowd's code runs in a sandboxed iframe on another origin. A script that never ends is stopped, and the rest of the page goes on; see [When a script hangs](#when-a-script-hangs).
 
 ## Run it
 
@@ -87,6 +87,36 @@ A page that is open loads itself again when it connects to a server with another
 - The server reads and compresses the files in `public/` once, when it starts. After changing one, start it again.
 - The page is sent with `cache-control: no-store`. A cache in front of the site that keeps it all the same would hand out the old version again and again, and the page would not stop loading itself. So do not put one there.
 
+## When a script hangs
+
+Some browsers, Safari among them, may run the stage and the main page in one process. An endless loop then stops both. So the help is in the scripts themselves:
+
+1. Before a script runs, the stage puts a count into every loop and every function of it, on the same lines. A script that goes on for 3 seconds without a pause gets an error thrown. Its piece leaves this visitor's page, and everything else goes on where it was.
+2. That cannot end a single call that never returns, such as a regular expression that tries everything, nor code that a script makes from text. If the stage says nothing for 5 seconds, the main page opens a new one. Where the main page hangs too, the visitor has to load it again, and the new page finds in `localStorage` whose turn it was. Either way that script is held back.
+3. If it was nobody's turn, nobody is blamed. The next stage lets every script run by turns, also for each frame. Should that one hang outside of a turn as well, the script that started last is held back, in this browser alone.
+
+A script that is held back does not run in this browser for a day, and a note names its piece, with a button to try again. A script is known by the prompt that last changed it (`run`), so a version that only got another color is held back as well, and one with a new script is not.
+
+`POST /crash?me=...` with `{"run"}` tells the server. Once at least half of the people who are here have reported the same script, the server takes it down for everyone:
+
+- Here is whoever has a stream (`/events`) open, on any page of the site. Someone with many tabs is one person with one vote. Only their votes count, so names that are made up change nothing.
+- A page that hung votes before its new stream is open. That vote waits, for ten minutes at most, and is counted when the stream opens. At most 5,000 people can have votes waiting, and a report about a script that is not on the site is ignored.
+- With one or two people here, one is half. And whoever opens as many streams under different names as there are people here can take a script down, or keep one up. The [limits for each address](docs/deploy.md) make that slower, not impossible.
+
+A page that reports what the one before it left behind adds `"tab"` and `"ms"`, how long ago that turn began. That counts only if the stream of that tab stayed for 5 seconds after it: a tab that crashes or is closed loses its stream at once, and then nothing hung.
+
+All pieces share one page with the stage, so a piece can change what every script uses, such as the methods of lists. So the names the stage reports, and what counts the time of each script, are kept where no other piece can reach them, and only what the main page really sent is run. A piece can still change a method that another script calls itself. If that call never returns, or calls back again and again, it is the other script that seems to hang. Only a page of its own for every piece would prevent that.
+
+What the counting changes for a script:
+
+- The text of a function, as `String(fn)` gives it, has the counting in it, and code made from that text fails, because the names of the counting are not there. Text the script writes itself works, but is not counted.
+- Three seconds are the limit for honest work, too. A script that has to calculate for longer should wait in between, for example for the next frame.
+- It costs time. In Chromium on our test machine a loop over every pixel of a full-HD picture took 5.2 ms with it and 4.8 ms without. Small functions pay most: 2 million calls of a tiny one took 10 ms and 4.6 ms. The stage is 71 KB compressed, 38 KB more than without the counting and its parser.
+- A script the parser cannot read runs without the counting, so only the second and the third point protect from it.
+- A page that hangs still counts as a viewer, although it cannot report anything until it is loaded again.
+
+The parser is [meriyah](https://www.npmjs.com/package/meriyah) 7.4.7, in `public/lib/meriyah-7.4.7/`, unchanged from the npm package and under the ISC license, which lies beside it. It is part of the stage and is not given to pieces.
+
 ## Libraries
 
 A piece gets a library with `const THREE = await use("three")`. Scripts may use top-level `await`.
@@ -98,7 +128,7 @@ A piece gets a library with `const THREE = await use("three")`. Scripts may use 
 | `anime` | [animejs](https://www.npmjs.com/package/animejs) 4.5.0 | `animejs-4.5.0/anime.esm.min.js` | `a19015a1a92d52025a2fb6703b6d67eadd1cc2aeaf880770e96e04cf6aa07be1` |
 | `matter` | [matter-js](https://www.npmjs.com/package/matter-js) 0.20.0 | `matter-js-0.20.0/matter.min.js` | `72d30be0f579eb02ce1e0b6f9d359a4f392e6837e5a26ba8be5dbee7f88e24ae` |
 
-All three are under the MIT license, which lies beside each. They come unchanged from the npm packages.
+All three are under the MIT license, which lies beside each. They come unchanged from the npm packages. The parser in the same folder is none of these and has [another license](#when-a-script-hangs).
 
 - A library is loaded when a piece first asks for it, and all pieces share one copy. The main page fetches the text and hands it to the stage, which imports it from a `blob:` address. The stage itself still may not load anything. The files are sent compressed, and browsers keep them for good: the path holds the version, so a new version needs a new path.
 - When a change needs a piece's script started again, the old script stops first, then the new one starts out of sight, and the two change places in one frame once it has drawn, or after a second. Typing, choices, the cursor, scrolling and what `keep` holds go on; a first value the source has changed becomes new. While someone composes letters with an input method in the piece, the change waits.
@@ -415,6 +445,8 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/world.mjs` | The shared page: events, the vote on a wipe, bringing versions back, quarantine |
 | `server/pages.mjs` | Who has changed and opened which pages, who may open one more, what sinks when the site is full, and how many prompts one person may have under way |
 | `server/blame.mjs` | Whose script a version runs, and what was taken down for hanging or breaking |
+| `server/tabs.mjs` | How long each tab was there, to check a report that it hung |
+| `server/hung.mjs` | Who is here and who says that a script hung, and when that is half of them |
 | `server/landing.mjs`, `server/mix.mjs`, `server/merge.mjs` | Bringing together changes to one piece that were made at the same time |
 | `server/moves.mjs` | Reads what the model answers when a prompt only moves things |
 | `server/theme.mjs`, `server/outline.mjs` | What a page's theme may hold, and what its writer is told of the pieces instead of their code |
@@ -451,6 +483,8 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/cook-model.mjs` | The menu of models, and the real cook |
 | `public/index.html`, `public/style.css` | The main page |
 | `public/shell.js` | Prompts, and the watchdog that rebuilds a hung stage |
+| `public/ledger.js`, `public/held.js` | Whose turn it was when a page hung, for the page after it, and the scripts this browser holds back |
+| `public/light-dismiss.js` | Closes a dialog with a click outside, for browsers that do not do it themselves |
 | `public/lead.js` | Tells the stage which beginning of a key was typed on the main page just before the keyboard went there |
 | `public/pace.js` | How long a new stage waits when a piece keeps loading the page again |
 | `public/steady.js` | Shows each piece's newest version, at most one every two seconds |
@@ -475,6 +509,7 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/stage-stay.js` | Keeps a piece from loading the stage's page again or sending it elsewhere |
 | `public/stage-guard.js`, `public/stage-doors.js` | Keeps API keys out of the stage, and closes the ways out that the policy leaves open |
 | `public/stage-turns.js` | One script at a time, so the shell knows whose code hangs |
+| `public/stage-pulse.js`, `public/lib/meriyah-7.4.7/` | Puts the counting into a script that ends it after 3 seconds, and the parser for that |
 | `public/stage-smash.js` | The old version breaking apart |
 | `public/stage-glide.js` | A moved piece gliding to its new place |
 | `public/stage-skin.js` | The theme of a page, as one style sheet that all its pieces share |

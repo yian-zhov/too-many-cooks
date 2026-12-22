@@ -123,6 +123,8 @@
   "key-other": "The provider did not answer. Try again.",
   "key-change": "Change key",
   "reuse": "Edit and resend",
+  "held": "Not running here, because it froze this page: {name}",
+  "held-run": "Try again",
   "change-back": "{name} is back",
   "round": "Round {n}",
   "take-back": "Take it back",

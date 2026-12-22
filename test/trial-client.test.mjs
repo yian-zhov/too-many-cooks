@@ -49,7 +49,7 @@ test("a change that never ends is told as that, and messages from anywhere else 
   s.update(waits);
   await sleep(5);
   s.say({}, { part: LOOK });
-  s.pass(3500);
+  s.pass(5500);
   await sleep(5);
   assert.deepEqual([s.told[0][1].worse, s.frames.size], [["the browser hangs: something in the code never ends"], 0]);
 });

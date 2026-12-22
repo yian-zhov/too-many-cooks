@@ -122,6 +122,8 @@
   "key-other": "제공업체가 응답하지 않아요. 다시 시도하세요.",
   "key-change": "키 변경",
   "reuse": "고쳐서 다시 보내기",
+  "held": "페이지를 멈추게 해서 여기서는 꺼 두었어요: {name}",
+  "held-run": "다시 시도",
   "change-back": "{name} 되돌림",
   "round": "{n}라운드",
   "take-back": "되찾기",

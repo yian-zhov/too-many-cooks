@@ -44,12 +44,20 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
 /* __PARTS__ */
 (() => {
   const shell = window.parent;
-  const say = (m) => shell.postMessage(m, "*");
+  // Every piece can send messages to the shell, too. The first of these comes before there is any piece, so the shell knows them by the seal.
+  const seal = String(crypto.getRandomValues(new Uint32Array(4))), say = (m) => shell.postMessage({ ...m, seal }, "*");
   closeDoors(window);
+  const { parseScript } = globalThis.meriyah, later = createLater(window), realNow = performance.now.bind(performance);
+  delete globalThis.meriyah;
   createGuard({ win: window, say, find: keyStartIn, findRun: keyRunIn }); // Before every other listener on the window.
   createStay({ win: window, say, scriptIn: jobIn, scriptAt(e) { const path = e.composedPath(); return onStage().find((m) => path.includes(m.root))?.script; } });
   // For the shell: whether the visitor did something here, should the page be loaded again all the same.
   for (const type of ["pointerdown", "pointerup", "keydown"]) addEventListener(type, (e) => { if (e.isTrusted && !e.repeat) say({ touched: true }); }, true);
+  // All pieces share this page, so any of them may reach what the stage keeps of the others, in a list or a map whose methods it has changed.
+  // Whom to blame must not depend on that. So the names are kept apart, under what they belong to, and only what the server sent runs.
+  const names = new WeakMap(), nameOf = names.get.bind(names), setName = names.set.bind(names); // a piece on the stage -> { jobId, run }
+  const sent = new WeakSet(), isSent = sent.has.bind(sent), setSent = sent.add.bind(sent), fix = Object.freeze, hear = createEar(window);
+  function takeSent(list) { for (let i = 0; i < list.length; i++) setSent(fix(list[i])); }
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const mounted = new Map();
   const smash = createSmash({ later: setTimeout.bind(window) });
@@ -73,7 +81,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   }
   addEventListener("error", ({ error }) => uncaught(error));
   addEventListener("unhandledrejection", ({ reason }) => uncaught(reason));
-  const turns = createTurns({ say, broke });
+  const turns = createTurns({ say, broke, nameOf });
   const { go } = createLinks({ win: window, say, pageOf });
 
   const libs = createLibs({ say });
@@ -133,8 +141,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     world.insertBefore(outer, old?.outer ?? null);
     const m = { key, id, p, outer, el, root, source, box: p.box, name: p.name, jobId: p.jobId, run: p.run, order: old?.order ?? ++count,
       again: () => mount(key, m.id, m.p, { ...options, still: true }, m) };
+    setName(m, { jobId: p.jobId, run: p.run });
     mounted.set(key, m);
-    const parts = { past: options.past, home: root }, codes = options.ghost ? [] : code;
+    const parts = { past: options.past, home: root }, codes = isSent(p) ? code : []; // Not the drafts.
     if (!old) start(m, codes, parts);
     else if (options.past || options.ghost) { old.outer.remove(); start(m, codes, parts); } // Always from the beginning.
     else takeOver(m, old, codes, { ...parts, still: options.still });
@@ -177,7 +186,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   function goOn(m, id, p, next) {
     const { source, touched } = patch(m.source, next), moved = String(p.box) !== String(m.box);
     if (moved) settle(m, p, true);
-    Object.assign(m, { id, p, source, jobId: p.jobId, run: p.run });
+    Object.assign(m, { id, p, source, jobId: p.jobId });
+    setName(m, { jobId: p.jobId, run: nameOf(m).run });
     if ((moved || touched.length) && !calm.matches && !document.hidden) glint(m, moved ? [] : touched);
   }
 
@@ -187,7 +197,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     el.append(...nodes);
     document.body.append(el);
     const m = effects = { id, el, root: el, name: p.name, p, jobId: p.jobId, run: p.run, again: () => { takeOff(); return putOn(id, p, past); } };
-    start(m, code, { past, home: document.body, page: world, pieces: () => [...mounted.values()].map((one) => one.outer) });
+    setName(m, { jobId: p.jobId, run: p.run });
+    start(m, isSent(p) ? code : [], { past, home: document.body, page: world, pieces: () => [...mounted.values()].map((one) => one.outer) });
     return m;
   }
   // Whatever the effects did to .page and .piece goes with those elements: new ones take over what is inside.
@@ -214,12 +225,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
   const oneOf = (name, { pieces, after, changed, split }) => (changed.includes(name) && split < 50 ? after : pieces).find((p) => p.name === name);
 
   function start(m, code, { past, home, page, pieces, before }) {
-    const stops = [], { root } = m;
-    Object.assign(m, { on: true, settled: false, contexts: [], keeper: createKeep({ dice, before }), script: m.run, started: code.length ? ++starts : 0 }); // `script` is its name in every stack from now on.
+    const stops = [], { root } = m, { run: script } = nameOf(m); // Its name in every stack from now on.
+    Object.assign(m, { on: true, settled: false, contexts: [], keeper: createKeep({ dice, before }), script, started: code.length ? ++starts : 0 });
     owners.set(root, m);
     const resume = (task) => { if (m.on) turns.take(m, task); };
     const hand = hub.open(`${m.p.page}/${m.name}`, past);
-    const scope = createScope(window, { resume: (task, delay) => (mayRunFree(m, delay) ? task() : resume(task)), made: (canvas) => owners.set(canvas, m) });
+    const scope = createScope(window, { resume: (task, delay) => (mayRunFree(m, delay, sheet?.careful) ? task() : resume(task)), made: (canvas) => owners.set(canvas, m) });
     m.stop = () => {
       m.on = false;
       turns.drop(m); scope.stop(); hand.stop();
@@ -227,13 +238,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
       for (const { gl } of m.contexts.splice(0)) gl?.getExtension("WEBGL_lose_context")?.loseContext(); // Gives it back now, not when memory is next cleaned.
     };
     if (!code.length) return;
+    const look = createLook({ now: realNow, later, onStuck: () => say({ stuck: script }), limit: LIMIT_MS });
     const newCanvas = () => Object.assign(scope.names.document.createElement("canvas"), { style: "display:block" });
     const use = libraryFor(m, resume, { stops, root: home, newCanvas });
-    resume(() => run(m, code, given(scope, { root, shared: sharedByTurns(hand.shared, resume), keep: m.keeper.keep, use, go, page, pieces })));
+    resume(() => run(m, code, counting(parseScript, look), given(scope, { root, shared: sharedByTurns(hand.shared, resume), keep: m.keeper.keep, use, go, page, pieces })));
   }
-  async function run(m, code, names) {
+  async function run(m, code, count, all) {
     for (const c of code) {
-      try { await runIn(names, c, m.script); } catch (e) { broke(m, e); }
+      try { await runIn(all, c, nameOf(m).run, count); } catch (e) { broke(m, e); }
     }
     m.settled = true;
     m.wait?.ready();
@@ -308,7 +320,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
       const [p] = want.get(m.key) ?? [];
       if (!p || m.key !== m.name || instance(p) === m.id) continue; // Not the drafts.
       const next = sourceOf(null, p.html, read(p.html).nodes);
-      if (canGoOn(m.source, next)) goOn(m, instance(p), p, next);
+      if (nameOf(m).run === p.run && canGoOn(m.source, next)) goOn(m, instance(p), p, next);
       else if (m.wait || isComposing(m)) postponed = true;
       else changing.push([m, instance(p), p]);
     }
@@ -373,16 +385,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#fff}
     }
   }
 
-  addEventListener("message", ({ source, data }) => {
-    if (source !== shell) return;
-    if (data.calm) return; // For the guard.
+  addEventListener("message", (e) => {
+    const data = hear(e);
+    if (!data || data.calm) return; // The last is for the guard.
+    if (isOwn(data, "pieces")) { takeSent(data.pieces); takeSent(data.after); }
     if (data.go) turns.go(data.go);
     else if (data.answers) hub.answer(data.answers);
     else if (data.lib) libs.take(data);
     else receive(data);
   });
   // A second listener, because what the first one resolved runs between the two.
-  addEventListener("message", ({ source, data }) => { if (source === shell && data.go) turns.end(); });
+  addEventListener("message", (e) => { if (hear(e)?.go) turns.end(); });
   say({ ready: true });
 })();
 </script>

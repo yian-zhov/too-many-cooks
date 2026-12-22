@@ -14,7 +14,7 @@ export function createSky(canvas, { number, sheets }) {
 
   function size() {
     density = Math.min(devicePixelRatio, 2);
-    W = innerWidth; H = innerHeight;
+    W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = W * density; canvas.height = H * density;
     sprites = new Map();
   }

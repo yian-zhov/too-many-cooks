@@ -340,7 +340,7 @@ After changing them: `docker compose build caddy`, then `docker compose up -d`.
 
 What they do not do:
 
-- They do not limit how many `/events` connections one address keeps **open**, only how fast it opens them. An hour is enough to open 3,600. Each counts as somebody on the page, and so in votes on who hung a browser.
+- They do not limit how many `/events` connections one address keeps **open**, only how fast it opens them. An hour is enough to open 3,600. Each counts as somebody on the page if it has another name, and has a vote on which script hung a browser.
 - People behind one address, such as a school or a mobile network, share one limit.
 - Someone with many addresses gets the limit many times.
 

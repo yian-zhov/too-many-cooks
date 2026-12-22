@@ -3,7 +3,7 @@
 // stage does, so code that never ends takes only its own part with it.
 import { tryPiece } from "./trial-play.js";
 
-const HANG_MS = 3000, PART_MS = 4000;
+const HANG_MS = 5000, PART_MS = 4000;
 const BROKEN = "BROKEN"; // The trial page itself does not start, so no other part would either.
 
 // `load(id)` resolves to { html, check, was, box, theme? } or null, `tell(id, result)` passes on what came out.

@@ -51,7 +51,7 @@ export function openWindow() {
       el.typed = last;
       fire("CompositionEvent", "compositionend", el, { data: last });
     },
-    enters: () => fire("Event", "focus", win), // The keyboard comes into the stage.
+    clicks: (el) => fire("Event", "pointerdown", el),
     shellSays: (data, own) => win.fire(new inputs.MessageEvent("message", { isTrusted: true, data, source: parent, ...own })),
   };
   return { win, visitor };

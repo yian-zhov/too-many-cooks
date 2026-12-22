@@ -123,6 +123,8 @@
   "key-other": "Sağlayıcı yanıt vermedi. Yeniden dene.",
   "key-change": "Anahtarı değiştir",
   "reuse": "Düzenle ve yeniden gönder",
+  "held": "Sayfayı dondurduğu için burada durduruldu: {name}",
+  "held-run": "Tekrar dene",
   "change-back": "{name} geri döndü",
   "round": "{n}. raunt",
   "take-back": "Geri al",

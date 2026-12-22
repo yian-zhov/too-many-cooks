@@ -123,6 +123,8 @@
   "key-other": "Der Anbieter hat nicht geantwortet. Versuche es noch einmal.",
   "key-change": "Schlüssel ändern",
   "reuse": "Ändern und neu senden",
+  "held": "Läuft hier nicht, weil die Seite hängen blieb: {name}",
+  "held-run": "Nochmal versuchen",
   "change-back": "{name} ist zurück",
   "round": "Runde {n}",
   "take-back": "Zurückholen",

@@ -122,6 +122,8 @@
   "key-other": "Penyedia tidak menjawab. Cuba lagi.",
   "key-change": "Tukar kunci",
   "reuse": "Ubah dan hantar semula",
+  "held": "Dihentikan di sini kerana halaman tersekat: {name}",
+  "held-run": "Cuba lagi",
   "change-back": "{name} kembali",
   "round": "Pusingan {n}",
   "take-back": "Ambil semula",

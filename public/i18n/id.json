@@ -122,6 +122,8 @@
   "key-other": "Penyedia tidak menjawab. Coba lagi.",
   "key-change": "Ganti kunci",
   "reuse": "Ubah dan kirim lagi",
+  "held": "Dihentikan di sini karena membuat halaman macet: {name}",
+  "held-run": "Coba lagi",
   "change-back": "{name} kembali",
   "round": "Ronde {n}",
   "take-back": "Rebut kembali",

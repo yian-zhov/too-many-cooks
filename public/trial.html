@@ -24,9 +24,8 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, options) { return getContext.call(this, kind, /webgl/.test(kind) ? { ...options, preserveDrawingBuffer: true } : options); };
 
-  const { port1, port2 } = new MessageChannel(), waiting = [];
-  port1.onmessage = () => waiting.shift()();
-  const turn = () => new Promise((r) => { waiting.push(r); port2.postMessage(0); });
+  const { parseScript } = globalThis.meriyah, later = createLater(window), turn = () => new Promise(later);
+  delete globalThis.meriyah;
 
   const libs = createLibs({ say });
   let loading = 0;
@@ -53,6 +52,8 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
     const keeper = createKeep({ dice, before: () => kept ?? new Map() }), shared = createTrialShared();
     const names = given(scope, { root, shared, keep: keeper.keep, use, go() {} });
 
+    // Where the main page is in the same process, nobody but the script itself can end it.
+    const look = createLook({ now: realNow, later, onStuck: () => say({ part: { hangs: true } }), limit: LIMIT_MS });
     let rested = realNow();
     async function breathe() {
       await null;
@@ -100,7 +101,7 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
         async idle() { while (loading) { if (realNow() > end) throw SLOW; say({ beat: true }); await turn(); } },
         async run(more, trialHook) {
           const all = codes.length ? codes : [""];
-          for (const [i, code] of all.entries()) await runIn({ ...names, trialHook }, i === all.length - 1 ? code + more : code);
+          for (const [i, code] of all.entries()) await runIn({ ...names, trialHook }, i === all.length - 1 ? code + more : code, undefined, counting(parseScript, look));
         },
       },
     };

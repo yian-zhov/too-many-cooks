@@ -124,6 +124,8 @@
   "key-other": "O provedor não respondeu. Tente de novo.",
   "key-change": "Trocar chave",
   "reuse": "Editar e reenviar",
+  "held": "Parado aqui porque travou a página: {name}",
+  "held-run": "Tentar de novo",
   "change-back": "{name} voltou",
   "round": "Rodada {n}",
   "take-back": "Pegar de volta",
