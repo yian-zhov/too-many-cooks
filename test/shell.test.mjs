@@ -10,12 +10,15 @@ const KEY = "sk-MARKED-key", words = wordsFor("en"), t = (key) => words.words[ke
 const say = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const verdicts = { [KEY]: { valid: true }, "sk-poor": { valid: false, kind: "balance" }, "sk-wrong": { valid: false, kind: "key" } };
 const answers = {};
+const written = ({ body }) => say({ answers: JSON.parse(body).ops.map(() => true) });
+let sharedAnswer = written;
 let nextId = 0, promptAnswer = () => say({ id: `j${++nextId}` }, 202);
 
-const browser = await openBrowser({ words, menu: { demo: false, providers: menuFor(PROVIDERS) }, async answer(url, { body }) {
+const browser = await openBrowser({ words, menu: { demo: false, providers: menuFor(PROVIDERS) }, async answer(url, options) {
+  const { body } = options;
   if (url.startsWith("/key")) { const { apiKey } = JSON.parse(body); return apiKey === "sk-many" ? say({ error: "fast" }, 429) : say(verdicts[apiKey]); }
   if (url.startsWith("/prompt")) return promptAnswer();
-  if (url.startsWith("/shared")) return say({ answers: JSON.parse(body).ops.map(() => true) });
+  if (url.startsWith("/shared")) return sharedAnswer(options);
   return answers[url.split("?")[0]]?.() ?? say({});
 } });
 const { $, storage, requests } = browser;
@@ -158,6 +161,29 @@ test("the key goes to /key and /prompt only, and never to the stage", async () =
   assert.ok(El.focused);
 });
 
+// What really comes with these: the server's own 500 and 400, and the 429 of deploy/Caddyfile.
+const REFUSALS = [[500, {}, (path) => `${path} answered 500`], [400, { error: "ops" }, (path) => `${path} answered 400`], [429, { error: "fast" }, () => "too fast"]];
+const told = (id) => stage.heard.flatMap((m) => m.answers ?? []).find(([one]) => one === id)?.[1];
+
+test("a write to shared data that is refused as a whole is answered with the reason, and the next one goes out", async () => {
+  const write = async (id) => { fromStage({ shared: { id, piece: "home/cat", op: "set", key: "k", json: String(id) } }); await sleep(150); return told(id); };
+  for (const [i, [status, body, why]] of REFUSALS.entries()) {
+    sharedAnswer = () => say(body, status);
+    assert.equal(await write(100 + i), why("/shared"));
+    sharedAnswer = written;
+    assert.equal(await write(200 + i), true, `after ${status}`);
+  }
+});
+
+test("a call to server code that is refused is answered with the reason too", async () => {
+  for (const [i, [status, body, why]] of REFUSALS.entries()) {
+    answers["/call"] = () => say(body, status);
+    fromStage({ shared: { id: 300 + i, piece: "home/cat", op: "call", key: "guess", json: "[]" } });
+    await settle();
+    assert.deepEqual(told(300 + i), { error: why("/call") });
+  }
+});
+
 test("only a wipe is put to a vote, and the choice goes to the server by page", async () => {
   server({ duels: [{ page: "home", until: Date.now() + 9000, prompt: "wipe it", tally: { a: 0, b: 0 } }] });
   const [keep, wipe] = $("duels").querySelectorAll("button");
@@ -166,6 +192,12 @@ test("only a wipe is put to a vote, and the choice goes to the server by page", 
   await settle();
   assert.deepEqual(JSON.parse(requests.findLast((r) => r.url.startsWith("/vote")).body), { page: "home", side: "a" });
   assert.equal(keep.getAttribute("aria-pressed"), "true");
+  for (const refuse of [() => say({ error: "fast" }, 429), () => say({}, 409), () => { throw new Error("offline"); }]) {
+    answers["/vote"] = refuse;
+    wipe.onclick();
+    await settle();
+    assert.deepEqual([keep, wipe].map((b) => b.getAttribute("aria-pressed")), ["true", "false"], "a vote that did not count is not shown as mine");
+  }
   assert.deepEqual(stage.heard.findLast((m) => m.pieces).duels.map((d) => d.tally), [{ a: 0, b: 0 }]);
   server({});
   assert.equal($("duels").children.length, 0);
@@ -215,6 +247,9 @@ test("someone who loses a piece is told by which prompt, and one click brings it
   answers["/restore"] = () => say({ error: "fast" }, 429);
   await back.onclick();
   assert.ok(notes()[0].textContent.includes(t("too-fast")), "it stays for another try");
+  answers["/restore"] = () => say({}, 500);
+  await notes()[0].children[2].onclick();
+  assert.ok(notes()[0]?.textContent.includes(t("retry")), "nothing was brought back, so it stays");
   answers["/restore"] = () => say({ error: "own-pages" }, 409);
   await notes()[0].children[2].onclick();
   assert.ok(notes()[0].textContent.includes(t("why-own-pages")), "it says what is in the way, and stays");

@@ -1,6 +1,7 @@
-// The vote on wiping a page: two answers and the seconds that are left. `cast(page, side)` sends the viewer's choice.
+// The vote on wiping a page: two answers and the seconds that are left. `cast(page, side)` sends the viewer's choice
+// and resolves to whether it counted.
 export function createVotes({ $, t, cast }) {
-  const picks = new Map(); // page -> side
+  const picks = new Map(); // page -> the side that counts
   let duels = [];
 
   function box(d) {
@@ -9,7 +10,7 @@ export function createVotes({ $, t, cast }) {
     const make = (side, text) => {
       const b = document.createElement("button");
       b.type = "button"; b.dir = "auto"; b.textContent = text; b.dataset.side = side;
-      b.onclick = () => { picks.set(d.page, side); cast(d.page, side); draw(); };
+      b.onclick = async () => { if (await cast(d.page, side)) { picks.set(d.page, side); draw(); } };
       return b;
     };
     el.append(make("a", t("keep")), document.createElement("i"), make("b", d.prompt));

@@ -107,10 +107,16 @@ async function lend(name) {
   if (asker === frame) tellStage(message);
 }
 
+// For the scripts on the stage. A refusal of the whole request is thrown as the reason they get, in the words of server/shared.mjs.
+async function askData(path, body) {
+  const res = await post(path, body);
+  if (!res.ok) throw new Error(res.status === 429 ? "too fast" : `${path} answered ${res.status}`);
+  return res.json();
+}
 const link = createLink({
   answer: (answers) => tellStage({ answers }),
-  post: async (ops) => (await (await post("/shared", { ops })).json()).answers,
-  call: async (request) => (await post("/call", request)).json(),
+  post: async (ops) => (await askData("/shared", { ops })).answers,
+  call: (request) => askData("/call", request),
 });
 
 // A place for the crowd's code, on an origin that was never used before.
@@ -268,14 +274,21 @@ function row(j) {
 
 const REFUSED = new Set(["own-pages", "pages-fast", "site-full", "server-full", "own-prompts"]); // See server/pages.mjs.
 
-const votes = createVotes({ $, t, cast: (page, side) => post("/vote", { page, side }) });
+const votes = createVotes({ $, t, async cast(page, side) {
+  try {
+    return (await post("/vote", { page, side })).ok;
+  } catch (e) {
+    console.warn(e.message);
+    return false;
+  }
+} });
 
 // Puts one of my own versions back, or on `page`. Resolves to "ok" or the word for why not.
 async function restore(rev, page) {
   try {
     const res = await post("/restore", { rev, page });
     if (res.ok) return "ok";
-    const { error } = await res.json();
+    const { error = "retry" } = await res.json(); // A server in trouble gives no reason.
     return error === "fast" ? "too-fast" : REFUSED.has(error) ? `why-${error}` : error;
   } catch (e) {
     console.warn(e.message);

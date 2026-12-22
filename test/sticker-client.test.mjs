@@ -116,7 +116,7 @@ test("while it is drawn the steps are shown, and there is only one at a time", a
 
 test("every refusal and failure says why, and trouble with the key leads to the panel", async () => {
   const no = (error, status) => () => new Response(JSON.stringify({ error }), { status });
-  const ends = [[no("fast", 429), t("too-fast")], [no("busy", 409), t("sticker-busy")], [no("full", 503), t("full")], [no("key", 400), t("key-bad"), true],
+  const ends = [[no("fast", 429), t("too-fast")], [no("busy", 409), t("sticker-busy")], [no("full", 503), t("full")], [no("key", 400), t("key-bad"), true], [no(undefined, 500), t("retry")],
     [() => { throw new Error("offline"); }, t("sticker-lost")],
     [() => lines({ stage: "failed", why: "not-allowed", what: "<script>" }), t("sticker-not-allowed", { what: "<script>" })],
     [() => lines({ stage: "failed", why: "still" }), t("sticker-still")], [() => lines({ stage: "failed", why: "timeout" }), t("why-timeout")],

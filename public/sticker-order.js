@@ -4,7 +4,10 @@ export async function orderSticker(ask, onNews) {
   let last = null;
   try {
     const res = await ask();
-    if (!res.ok) return { error: (await res.json()).error };
+    if (!res.ok) {
+      const { error = `answered ${res.status}` } = await res.json(); // A server in trouble gives no reason.
+      return { error };
+    }
     let text = "";
     for (const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); ;) {
       const { done, value } = await reader.read();
