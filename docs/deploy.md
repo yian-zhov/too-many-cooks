@@ -283,7 +283,9 @@ docker compose up -d
 docker compose ps
 ```
 
-Pages that were open connect again by themselves. They go on with the scripts of the old version until they are reloaded, so whoever has one open should reload it once.
+Pages that were open connect again by themselves and then load themselves again, once. What is being typed stays; what a player had reached in a piece is lost. If the version you come from has no `public/upgrade.js`, its open pages cannot do that yet and have to be reloaded by hand, this one time.
+
+Do not put a cache in front of the site that ignores `cache-control: no-store`. It would hand out the old page, which would load itself again and again.
 
 ### Go back to the version before
 

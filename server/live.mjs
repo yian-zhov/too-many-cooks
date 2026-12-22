@@ -2,7 +2,7 @@
 import { HOME } from "../public/place.js";
 import { createPress, GZIP_START } from "./press.mjs";
 import { LIMITS } from "./shared.mjs";
-import { shownPiece } from "./world.mjs";
+import { createVersion } from "./version.mjs";
 
 const SHOWN = 12;
 // All shared data sent to all viewers in one tick: half for stored values, half for messages.
@@ -30,6 +30,7 @@ function common(a, b) {
 }
 
 // What a page looks like to everyone on it: `fields` as JSON texts, and the parts that are sent piecemeal. Never changed once made.
+// `held` has the version of each piece on it, by name: whoever was sent this view has exactly those.
 const NOTHING = { rev: -1, fields: {}, held: null, pages: new Map(), jobs: [], drafts: new Map() };
 
 const differs = (a, b) => a !== b && JSON.stringify(a) !== JSON.stringify(b); // A box is a list.
@@ -43,7 +44,8 @@ function changedJobs(had, now) {
 
 // `goneStickers()` are the ids of those taken down. All of them are state, not news: a slow phone may miss news.
 // `visit(page, person)` is told of everyone who opens a page, and returns what to do when they leave.
-export function createLive({ world, kitchen, data, history, visit, reactions, goneStickers = () => [] }) {
+// `build` is the version of the site, see server/build.mjs.
+export function createLive({ build, world, kitchen, data, history, visit, reactions, goneStickers = () => [] }) {
   const viewers = new Map(); // response -> { id, page, gzip, view, rev, mine, blocked, seen, credit }
 
   let ticks = 0, written = new Map(); // job id -> { chars, tail, html }, as far as viewers know
@@ -58,13 +60,15 @@ export function createLive({ world, kitchen, data, history, visit, reactions, go
     res.once("drain", () => { v.blocked = false; });
   }
 
-  // The data comes before the page, so a script finds it there when it starts. `gzip` is what the response's header says.
+  // First the version, so that a page with older scripts need not understand what follows. The data comes before the page, so a script
+  // finds it there when it starts. `gzip` is what the response's header says.
   function join(res, id, page, gzip = false) {
     const news = data.since(-1, page);
     const v = { id, page, gzip, view: NOTHING, rev: null, mine: null, blocked: false, seen: news.v, credit: 0 };
     viewers.set(res, v);
     moved = true;
     if (gzip) res.write(GZIP_START);
+    write(res, v, `event: version\ndata: ${build}\n\n`);
     write(res, v, `event: shared\ndata: {${news.text}}\n\n`);
     const leave = id ? visit(page, id) : () => {}; // Without an id there is nobody a piece could be told of.
     res.on("close", () => { viewers.delete(res); moved = true; leave(); });
@@ -93,8 +97,15 @@ export function createLive({ world, kitchen, data, history, visit, reactions, go
     return kitchen.jobs.map((j) => ({ ...j, ...written.get(j.id) }));
   }
 
-  // What everyone on `page` needs to go from one view to a newer one, as bytes, or null.
-  function difference(had, now, page) {
+  // The version of each piece on a page, by name. Those of `last` are kept, and `last` itself if nothing has changed.
+  function versionsOn(page, last) {
+    const pieces = Object.values(world.pieces).filter((p) => p.page === page), stays = (p) => last?.get(p.name)?.rev === p.rev;
+    if (last?.size === pieces.length && pieces.every(stays)) return last;
+    return new Map(pieces.map((p) => [p.name, stays(p) ? last.get(p.name) : createVersion(p)]));
+  }
+
+  // What everyone on a page needs to go from one view to a newer one, as bytes, or null.
+  function difference(had, now) {
     const parts = Object.entries(now.fields).filter(([key, json]) => json !== had.fields[key]).map(([key, json]) => `"${key}":${json}`);
     const add = (key, value) => parts.push(`"${key}":${JSON.stringify(value)}`);
     if (had.pages !== now.pages) {
@@ -110,8 +121,8 @@ export function createLive({ world, kitchen, data, history, visit, reactions, go
       return [id, keep, html.slice(keep)];
     });
     if (drafts.length) add("drafts", drafts);
-    // Every piece on this page, those a browser already has by their rev alone.
-    if (now.held !== had.held) add("pieces", Object.values(world.pieces).filter((p) => p.page === page).map((p) => (p.rev <= had.rev ? { rev: p.rev } : shownPiece(p))));
+    // Every piece on this page, each as what is new of it to those who hold the old view.
+    if (now.held !== had.held) parts.push(`"pieces":[${[...now.held].map(([name, version]) => version.since(had.held?.get(name))).join()}]`);
     // Only what is new. A viewer who missed more than RECENT changes finds a gap and starts the list over.
     if (now.rev !== had.rev) add("news", history.rows.slice(Math.max(0, had.rev, world.rev - RECENT)));
     return parts.length ? Buffer.from(`data: {${parts.join()}}\n\n`) : null;
@@ -135,10 +146,10 @@ export function createLive({ world, kitchen, data, history, visit, reactions, go
       const now = {
         rev, jobs, pages: crowd.pages,
         fields: { order, page: JSON.stringify(page), ...common, here: JSON.stringify(crowd.here(page)), duels: JSON.stringify(duels.filter((d) => d.page === page)), previews: JSON.stringify(writing.map((j) => ({ id: j.id, run: j.id, name: j.target, box: j.box }))) },
-        held: Object.values(world.pieces).filter((p) => p.page === page).map((p) => p.rev).join(),
+        held: versionsOn(page, last.get(page)?.view.held),
         drafts: new Map(writing.map((j) => [j.id, j.html])),
       };
-      const old = last.get(page)?.view ?? NOTHING, bytes = difference(old, now, page);
+      const old = last.get(page)?.view ?? NOTHING, bytes = difference(old, now);
       views.set(page, bytes ? { view: now, from: new Map([[old, bytes]]) } : { view: old, from: new Map() });
     }
 
@@ -155,7 +166,7 @@ export function createLive({ world, kitchen, data, history, visit, reactions, go
   function sendView(res, v) {
     const { view, from } = views.get(v.page), had = v.view;
     if (view === had) return;
-    if (!from.has(had)) from.set(had, difference(had, view, v.page));
+    if (!from.has(had)) from.set(had, difference(had, view));
     v.view = view;
     if (from.get(had)) write(res, v, from.get(had));
   }

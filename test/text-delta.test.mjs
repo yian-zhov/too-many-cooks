@@ -37,6 +37,11 @@ test("positions count UTF-16 units, and no entry cuts a pair in two", () => {
   for (const [from, to] of [["👨‍👩‍👧", "👨‍👩‍👦"], ["字😀字", "字字😀"], ["\ud83d", "\ud83d\ude00"], ["\ude00x", "\ud83dx"]]) assert.equal(there(from, to), to);
 });
 
+test("texts that differ in their first or last character, beside a line break", () => {
+  const ends = ["", "\n", "a", "\na", "a\n", "\n\n", "b\nb", "\nb\n", "b\n\nb"];
+  for (const from of ends) for (const to of ends) assert.equal(there(from, to), to, JSON.stringify([from, to]));
+});
+
 test("it survives JSON", () => {
   const from = "say \"hi\"\u2028\r\n\\ 😀", to = "say 'hi'\u2029\n\\\\ 😁\ud83d";
   assert.equal(applyDelta(from, JSON.parse(JSON.stringify(textDelta(from, to).delta))), to);

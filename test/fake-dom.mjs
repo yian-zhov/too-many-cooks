@@ -78,6 +78,7 @@ export class El extends EventTarget {
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
   matches() { return false; }
   focus() { El.focused = this; }
+  setSelectionRange(from, to) { Object.assign(this, { selectionStart: from, selectionEnd: to }); }
   requestSubmit() { return this.onsubmit(new Event("submit")); }
   showModal() { this.open = true; }
   close() { if (this.open) { this.open = false; this.dispatchEvent(new Event("close")); } }
@@ -90,7 +91,7 @@ class Storage {
 }
 
 // Puts the browser's globals in place. `answer(url, options)` stands in for the server.
-export async function openBrowser({ words, menu, answer, path = "/", shared = null }) {
+export async function openBrowser({ words, menu, answer, path = "/", shared = null, version = "v1", session = new Storage() }) {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const byId = new Map([...html.matchAll(/<(\w+)[^>]*? id="([\w-]+)"[^>]*>/g)].map(([tag, name, id]) => {
     const el = new El(name);
@@ -101,16 +102,18 @@ export async function openBrowser({ words, menu, answer, path = "/", shared = nu
   byId.get("words").textContent = JSON.stringify(words);
   byId.get("menu").textContent = JSON.stringify(menu);
   byId.get("share-of").textContent = JSON.stringify(shared);
+  byId.get("version").content = version;
   const meta = Object.assign(new El("meta"), { content: "http://s{n}.localhost" });
   const document = Object.assign(new EventTarget(), {
     hidden: false, documentElement: Object.assign(new El("html"), { lang: words.lang, dir: words.dir }),
     getElementById: (id) => byId.get(id) ?? null, createElement: (tag) => new El(tag),
     querySelector: () => meta, querySelectorAll: () => nodeList(() => []),
   });
-  const page = new EventTarget(), location = { pathname: path, origin: "http://localhost" };
-  const browser = { $: (id) => byId.get(id), page, storage: new Storage(), requests: [], sources: [], beats: [], copied: [], location, gesture: { isActive: false } };
+  Object.defineProperty(document, "activeElement", { get: () => El.focused });
+  const page = new EventTarget(), location = { pathname: path, origin: "http://localhost", reload() { browser.reloads++; } };
+  const browser = { $: (id) => byId.get(id), page, storage: new Storage(), session, reloads: 0, requests: [], sources: [], beats: [], copied: [], location, gesture: { isActive: false } };
   const globals = {
-    document, location, history: { pushState: (_, __, path) => { location.pathname = path; }, replaceState: (_, __, path) => { location.pathname = path; } }, navigator: { userActivation: browser.gesture, clipboard: { writeText: async (text) => { browser.copied.push(text); } } }, localStorage: browser.storage, innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
+    document, location, history: { pushState: (_, __, path) => { location.pathname = path; }, replaceState: (_, __, path) => { location.pathname = path; } }, navigator: { userActivation: browser.gesture, clipboard: { writeText: async (text) => { browser.copied.push(text); } } }, localStorage: browser.storage, sessionStorage: session, innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
     addEventListener: page.addEventListener.bind(page), matchMedia: () => ({ matches: true, addEventListener() {} }),
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, setInterval: (beat) => browser.beats.push(beat), // A test calls them itself.
     IntersectionObserver: class { observe() {} },

@@ -29,6 +29,7 @@ import { createTaken } from "./taken.js";
 import { fitView } from "./view.js";
 import { createTranslations } from "./translate.js";
 import { trialsFor } from "./trial.js";
+import { createUpgrade } from "./upgrade.js";
 import { createVotes } from "./votes.js";
 import { createWorks } from "./works.js";
 
@@ -391,7 +392,10 @@ function visit(page, { at = [50, 50], push = true } = {}) {
 addEventListener("popstate", () => visit(pageOf(location.pathname), { push: false }));
 
 const places = createPlaces({ $, words, visit });
+const upgrade = createUpgrade({ $, storage: sessionStorage, reload: () => location.reload() });
 const site = createSite({
+  version: $("version").content,
+  onNewer: upgrade.start,
   open: (page) => new EventSource(`/events?me=${me}&page=${page}`),
   onState(s, first) {
     const { page } = s, here = (one) => one.page === page;
@@ -420,8 +424,11 @@ const site = createSite({
   onShared(news) { if (ready && stagePage === site.shown.page) tellStage({ shared: news }); },
 });
 
-$("ask").onsubmit = async (e) => {
+$("ask").onsubmit = (e) => {
   e.preventDefault();
+  return upgrade.during(send());
+};
+async function send() {
   const prompt = $("prompt").value.trim();
   if (!prompt) return $("prompt").focus();
   const order = menu.demo ? {} : keys.order();
@@ -441,7 +448,7 @@ $("ask").onsubmit = async (e) => {
   const back = giveBack(prompt);
   if (error === "key") return panel.open({ wait: back, word: "key-bad" });
   setBurnt({ prompt, word: error === "full" ? "full" : REFUSED.has(error) ? `why-${error}` : "retry" });
-};
+}
 
 $("replay").onclick = () => {
   if (replay.open) return backToNow();
@@ -456,3 +463,4 @@ site.visit(shared ? shared.page : pageOf(location.pathname));
 if (shared?.play) replay.tellAll();
 else if (shared) replay.enter(shared.rev, true);
 if (shared) paint();
+upgrade.restore();

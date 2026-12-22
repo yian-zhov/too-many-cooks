@@ -72,7 +72,16 @@ The first button at the top lists the pages, with the people on each, and opens 
 
 A page that is open connects again by itself, also after the server was down. It waits between one second and four, by chance, and the upper limit doubles with each try up to 30 seconds, so that a crowd does not come back all at once. When the tab comes back into view or the network returns, it tries at once. Until there is news again, the header says that the connection is lost, in place of the number of people. Then what the server says holds: pieces that have not changed keep running, and what is being typed stays. What happened meanwhile is in the list of changes and is not announced. Prompts that were not done when the server stopped are lost.
 
-The page keeps the scripts it was opened with. A new version of them comes only with a reload, and nothing tells an open page that there is one.
+### When the site is upgraded
+
+A page that is open loads itself again when it connects to a server with another version. The version is a hash of the files in `public/` and the menu of models, made when the server starts. It is written into the page, and it is the first message on every stream.
+
+- What was typed for a prompt, a sticker or a new page stays, with the cursor, and so does the page the visitor was on. The text is kept in the tab's `sessionStorage` until the page is back. A key that was only half entered is never kept.
+- The page waits while someone composes letters with an input method, while a dialog such as the one for the key is open, and while a prompt is being sent.
+- What a player had reached in a piece is lost, unless the piece keeps it in shared data. So are an open replay and the note about a prompt that came to nothing.
+- Only files that have changed are fetched again. The address of each has a hash of what is in it, so browsers keep it for good; the page lists the addresses in an import map. A browser that does not know import maps asks for each file and is told if it is still the same.
+- The server reads and compresses the files in `public/` once, when it starts. After changing one, start it again.
+- The page is sent with `cache-control: no-store`. A cache in front of the site that keeps it all the same would hand out the old version again and again, and the page would not stop loading itself. So do not put one there.
 
 ## Libraries
 
@@ -295,6 +304,27 @@ Measured with 2,000 viewers, the server held to 2 cores, and the crowd simulated
 | Sent to each viewer | 3.1 KB/s | 8.4 KB/s, of which reactions 2.5 KB/s |
 | Delay | All accepted, the slowest answer after 113 ms; a change reached viewers after 77 ms (median), 106 ms (99th percentile) | Reactions every 0.2 s, longest gap 207 ms |
 
+When a piece of 13.8 KB is changed, those who have the version before it are sent what is new, compressed:
+
+| Change | The whole text | What is new |
+| --- | --- | --- |
+| A color | 4.8 KB | 0.24 KB |
+| Some words | 4.8 KB | 0.26 KB |
+| A few lines of its script | 4.8 KB | 0.34 KB |
+| Another piece in its place | 4.0 KB | 2.3 KB |
+
+With 2,000 viewers, two such changes a second and six prompts being written, that is 3.0 KB/s for each viewer in place of 10.4 KB/s. Updates came every 100 ms, 99% of them within 104 ms.
+
+When the site is upgraded with 2,000 pages open, they all load themselves again. Measured three times each, on a machine that was busy with other work:
+
+| | One file has changed | Every file has changed |
+| --- | --- | --- |
+| Until everyone had the new page | 4.0 s, nearly all of it the wait before connecting | 8.4 to 9.5 s |
+| Requests, and what was sent | 12,000, 53 MB | 110,000, 253 MB |
+| Pages that failed to load | 0 | 0 |
+| Gap between updates meanwhile, 99th percentile | 107 to 117 ms | 114 to 119 ms |
+| Server CPU, of one core, and memory | 52 to 58%, 141 MB | 68 to 78%, 187 MB |
+
 Chrome drew 120 frames a second under the reactions, the slowest in 9 ms; with its CPU slowed down six times, 86 a second, the slowest in 21 ms.
 
 ## Memory
@@ -322,6 +352,9 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/stickers.mjs`, `server/sticker-disk.mjs` | The pack, and its files |
 | `server/translate.mjs`, `server/translate-rules.mjs` | Translating the prompt of a change, and what the model is told |
 | `server/live.mjs` | What each viewer is sent, ten times a second |
+| `server/version.mjs`, `public/text-delta.js`, `public/incoming.js` | A piece that changes: whoever has the version before it is sent only what is new of its text, everyone else all of it |
+| `server/files.mjs` | The files browsers are sent: read and compressed once, each at an address of its own for each content |
+| `server/build.mjs`, `public/upgrade.js` | The version of the site, and loading an open page again when there is another one |
 | `server/takedown.mjs`, `server/reports.mjs`, `server/desk.mjs`, `server/admin.mjs`, `server/admin-page.mjs` | What is down, what was reported (kept in `<EVENT_LOG>.reports.jsonl` with public ids; keep it private), what can be done about it, and the login |
 | `server/http.mjs` | Reading and sending JSON |
 | `server/egress.mjs` | The only way out for the server's container: a proxy to the model providers and to nothing else |

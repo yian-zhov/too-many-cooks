@@ -1,11 +1,12 @@
 // What turns one text into another, for the server and the browser: pure functions, no I/O.
 // Positions are UTF-16 indexes, as in slice(). Also holds the comparison that server/merge.mjs is built on.
 //
-// Cost for texts of N characters together: O(N log N) for reading them and for the anchors, and at most WORK steps of the
+// Cost for texts of N characters together: O(N log N) for reading them and for the anchors, and at most so many steps of the
 // search in between, whatever the texts are. A stretch too different to be compared within that counts as one change:
 // the result is then longer, never wrong.
 
-export const WORK = 4_000_000; // steps of one differ, some tens of milliseconds
+export const WORK = 4_000_000; // steps of one differ in a merge, some tens of milliseconds
+export const DELTA_WORK = 20_000; // and in a delta, which is made between two updates of everyone: more steps hardly make it shorter
 
 // Lines with their line breaks. Joined they are the text.
 export const linesOf = (text) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
@@ -135,16 +136,29 @@ function offsetsOf(tokens) {
   return at;
 }
 
+// How many characters the texts have in common at both ends, in whole lines. Most changes are small, and what is the same need not be read.
+function sameEnds(from, to) {
+  const most = Math.min(from.length, to.length);
+  let head = 0, tail = 0;
+  while (head < most && from.charCodeAt(head) === to.charCodeAt(head)) head++;
+  head = head && from.lastIndexOf("\n", head - 1) + 1; // lastIndexOf takes a place before the text for its beginning.
+  while (tail < most - head && from.charCodeAt(from.length - 1 - tail) === to.charCodeAt(to.length - 1 - tail)) tail++;
+  const line = from.indexOf("\n", from.length - tail) + 1;
+  return { head, tail: line ? from.length - line : 0 };
+}
+
 // The changes between two texts as positions in them, by lines first and by words where lines differ.
 function changesOf(from, to) {
-  const { diff } = createDiffer(WORK);
+  const { diff } = createDiffer(DELTA_WORK), { head, tail } = sameEnds(from, to);
   const within = (split, a, b) => {
     const olds = split(a), news = split(b), oldAt = offsetsOf(olds), newAt = offsetsOf(news);
     return diff(olds, news).map((c) => change(oldAt[c.from], oldAt[c.to], newAt[c.start], newAt[c.end]));
   };
-  return within(linesOf, from, to).flatMap((line) => (
-    within(wordsOf, from.slice(line.from, line.to), to.slice(line.start, line.end))
-      .map((c) => change(line.from + c.from, line.from + c.to, line.start + c.start, line.start + c.end))));
+  return within(linesOf, from.slice(head, from.length - tail), to.slice(head, to.length - tail)).flatMap((c) => {
+    const line = change(head + c.from, head + c.to, head + c.start, head + c.end);
+    return within(wordsOf, from.slice(line.from, line.to), to.slice(line.start, line.end))
+      .map((w) => change(line.from + w.from, line.from + w.to, line.start + w.start, line.start + w.end));
+  });
 }
 
 const isHigh = (unit) => unit >= 0xd800 && unit < 0xdc00;
@@ -169,7 +183,9 @@ function packed(text, changes) {
   const out = [];
   for (const c of changes) {
     const last = out.at(-1);
-    if (last && bytesOf(text.slice(last.to, c.from)) < bytesOf([c.from, c.to, ""]) + 1) out[out.length - 1] = change(last.from, c.to, last.start, c.end);
+    const cost = last && JSON.stringify([c.from, c.to, ""]).length + 1;
+    // A character takes a byte or more, so a long text need not be measured.
+    if (last && c.from - last.to < cost && bytesOf(text.slice(last.to, c.from)) < cost) out[out.length - 1] = change(last.from, c.to, last.start, c.end);
     else out.push(c);
   }
   return out;

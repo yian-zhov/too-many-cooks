@@ -1,10 +1,13 @@
 import { createServer } from "node:http";
-import { readFile, mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
+import { buildOf } from "./build.mjs";
+import { createFiles, packed, sendPacked, takesGzip } from "./files.mjs";
 import { createWorld, MAX_PIECES } from "./world.mjs";
 import { createKitchen } from "./kitchen.mjs";
 import { createShared } from "./shared.mjs";
@@ -88,7 +91,8 @@ const translator = createTranslator({ history });
 const { pack, save: saveUses } = openPack(LOG);
 const studio = createStudio({ add: pack.add });
 const reactions = createReactions({ knows: (kind) => REACTIONS.has(kind) || pack.has(kind), used: pack.used, news: pack.news });
-const page = createLive({ world, kitchen, data, history, visit: runner.visit, reactions, goneStickers: () => pack.down });
+const PUBLIC = join(ROOT, "public"), BUILD = buildOf(PUBLIC, MENU);
+const page = createLive({ build: BUILD, world, kitchen, data, history, visit: runner.visit, reactions, goneStickers: () => pack.down });
 const desk = createDesk({ world, kitchen, pack, data, reactions, reports: openReports(LOG), packChanged: () => { list = null; } });
 const admin = createAdmin({ key: adminKey, desk });
 setInterval(page.tick, TICK_MS);
@@ -107,9 +111,17 @@ setInterval(saveUses, SAVE_MS);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { runner.close(); save(); saveUses(); process.exit(0); });
 
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
-const FILES = new Set(["index.html", "shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "panel.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "incoming.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
+const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "panel.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
+const IMPORTS = files.imports(), PAGE = files.addressed(readFileSync(join(PUBLIC, "index.html"), "utf8")).replace("__IMPORTS__", () => IMPORTS);
+// The list of addresses is the only script that may be written into the page itself.
+const MAY_RUN = `; script-src 'self' 'sha256-${createHash("sha256").update(IMPORTS).digest("base64")}';`;
 const STAGE_PARTS = ["place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
 const TRIAL_PARTS = ["piece-scope.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
+function inlined(...names) {
+  const [html, ...parts] = names.map((name) => readFileSync(join(PUBLIC, name), "utf8"));
+  return packed(html.replace("/* __PARTS__ */", () => parts.join("\n")));
+}
+const FRAMES = { "/stage": inlined("stage.html", ...STAGE_PARTS), "/trial": inlined("trial.html", ...TRIAL_PARTS) };
 const MAX_BODY = { "/shared": 100_000, "/call": 16_000, "/tried": 16_000 }, MAX_OTHER_BODY = 4_000, MAX_REQUESTS = 40;
 
 const REPORTED = { ok: 200, report: 400, unknown: 404, down: 410, fast: 429 };
@@ -118,12 +130,6 @@ const REFUSED = { "own-pages": 409, "pages-fast": 429, "site-full": 503, "server
 const RESTORED = { ok: 200, author: 403, rev: 404, live: 409, down: 410, fast: 429, ...REFUSED };
 
 const zip = promisify(gzip);
-const packs = new Map(); // library file -> its gzip, made once however many people open the page
-function packed(file, text) {
-  if (!packs.has(file)) packs.set(file, zip(text));
-  return packs.get(file);
-}
-const takesGzip = (req) => /\bgzip\b/.test(req.headers["accept-encoding"]);
 async function sendBig(req, res, body) {
   const text = JSON.stringify(body);
   if (!takesGzip(req)) return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(text);
@@ -310,26 +316,18 @@ async function handle(req, res) {
     const draft = viewer && trials.draftFor(viewer, url.searchParams.get("id"));
     return draft ? sendBig(req, res, draft) : send(res, 410, { error: "gone" });
   }
-  if (url.pathname === "/stage" || url.pathname === "/trial") {
-    const read = (name) => readFile(join(ROOT, "public", name), "utf8");
-    const files = url.pathname === "/stage" ? ["stage.html", ...STAGE_PARTS] : ["trial.html", ...TRIAL_PARTS];
-    const [stage, ...parts] = await Promise.all(files.map(read));
-    return res.writeHead(200, { "content-type": TYPES.html, "content-security-policy": site.stagePolicy }).end(stage.replace("/* __PARTS__ */", () => parts.join("\n")));
-  }
+  if (Object.hasOwn(FRAMES, url.pathname)) return sendPacked(req, res, FRAMES[url.pathname], { "content-type": TYPES.html, "content-security-policy": site.stagePolicy });
   const shared = sharedAt(url.pathname, history.rows);
-  const file = shared || pageOf(url.pathname) ? "index.html" : url.pathname.slice(1);
-  if (!FILES.has(file)) return send(res, 404, {});
-  const text = await readFile(join(ROOT, "public", file), "utf8");
-  const headers = { "content-type": TYPES[file.split(".").pop()], "content-security-policy": site.shellPolicy, "cache-control": "no-cache" };
-  // A library's path holds its version, so what is there never changes.
-  if (file.startsWith("lib/")) {
-    const small = takesGzip(req);
-    return res.writeHead(200, { ...headers, vary: "accept-encoding", "cache-control": "public, max-age=31536000, immutable", ...(small && { "content-encoding": "gzip" }) }).end(small ? await packed(file, text) : text);
+  if (!shared && !pageOf(url.pathname)) {
+    const name = url.pathname.slice(1), file = files.get(name);
+    if (!file) return send(res, 404, {});
+    // A library's path holds its version, so what is there never changes.
+    return sendPacked(req, res, file, { keep: name.startsWith("lib/") || url.searchParams.get("v") === file.hash, "content-type": TYPES[name.split(".").pop()], "content-security-policy": site.shellPolicy });
   }
-  if (file !== "index.html") return res.writeHead(200, headers).end(text);
   const words = wordsFor(req.headers["accept-language"]);
   // The tags go in last: they hold the crowd's words, in which nothing may be filled in.
-  res.writeHead(200, { ...headers, vary: "accept-language" }).end(renderPage(text, words).replace("__STAGE__", () => site.stage).replace("__MENU__", () => MENU)
+  // No cache may keep the page: an old copy would never have the version its stream names, and would load itself again and again.
+  res.writeHead(200, { "content-type": TYPES.html, "content-security-policy": site.shellPolicy + MAY_RUN, vary: "accept-language", "cache-control": "no-store" }).end(renderPage(PAGE, words).replace("__STAGE__", () => site.stage).replace("__VERSION__", () => BUILD).replace("__MENU__", () => MENU)
     .replace("__SHARED__", () => JSON.stringify(shared)).replace("__TAGS__", () => tagsFor(shared, history.rows, words, `${site.shell}${url.pathname}`)));
 }
 

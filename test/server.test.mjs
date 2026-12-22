@@ -36,7 +36,7 @@ function watch(me, page = "home") {
       const blocks = (text + chunk).split("\n\n");
       text = blocks.pop();
       for (const block of blocks) {
-        if (block.startsWith("event: mine")) continue;
+        if (/^event: (mine|version)/.test(block)) continue;
         const data = JSON.parse(block.slice(block.indexOf("data: ") + 6));
         const shared = block.startsWith("event: shared");
         seen.order.push(shared ? "shared" : "main");
@@ -62,6 +62,18 @@ test("the page and its words come in the viewer's language", async (t) => {
   const words = await get("/words", "pt-PT");
   assert.match(words.headers.get("vary"), /accept-language/i);
   assert.equal((await words.json()).lang, "pt-BR");
+});
+
+test("every script the main page asks for is there, with all that it imports", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "cooks-")), server = await start(dir);
+  t.after(async () => { await server.stop(); await rm(dir, { recursive: true }); });
+  const seen = new Set(["shell.js"]);
+  for (const file of seen) { // Grows while it is read.
+    const res = await fetch(`${base}/${file}`);
+    assert.equal(res.status, 200, file);
+    for (const [, next] of (await res.text()).matchAll(/^(?:import|export)[^;]*? from "\.\/([^"]+)";$/gm)) seen.add(next);
+  }
+  assert.ok(seen.has("incoming.js") && seen.has("text-delta.js"), [...seen].join());
 });
 
 test("two browsers share a guestbook and a score, a flood stays out of the way, and a restart keeps the data", { timeout: 40_000 }, async (t) => {

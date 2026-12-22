@@ -24,10 +24,16 @@ export function createStream({ open, onCut }) {
     onCut(true);
   }
 
+  function stop() {
+    source.close();
+    source = null;
+    onCut(true);
+  }
+
   const now = () => { if (timer !== null) start(); };
   addEventListener("online", now);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) now(); });
 
   // `works()` says that there was news. A connection that opens and brings none counts as another failure.
-  return { start, works() { tries = 0; onCut(false); } };
+  return { start, stop, works() { tries = 0; onCut(false); } };
 }

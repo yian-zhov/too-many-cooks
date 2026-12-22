@@ -39,6 +39,7 @@ export function createSite() {
         const blocks = (text + chunk).split("\n\n");
         text = blocks.pop();
         for (const block of blocks) {
+          if (block.startsWith("event: version")) continue;
           const data = JSON.parse(block.slice(block.indexOf("data: ") + 6));
           if (block.startsWith("event: shared")) { seen.rooms = applyFrame(seen.rooms, data).rooms; continue; }
           if (block.startsWith("event: mine")) {
