@@ -2,6 +2,7 @@
 
 - [Try it on your own computer](#try-it-on-your-own-computer): three minutes, no domain, no key
 - [Put it on the internet](#put-it-on-the-internet)
+- [Behind a reverse proxy you already have](#behind-a-reverse-proxy-you-already-have)
 - [Settings](#settings)
 - [The site's data](#the-sites-data): backup, restore, upgrade, going back
 - [Security](#security)
@@ -156,6 +157,28 @@ What was made with the demo is still there. To start empty instead, see [Start o
 
 Only Cloudflare's module has been built with this project.
 
+## Behind a reverse proxy you already have
+
+For a machine where something else, such as a Caddy or nginx of your own, already has ports 80 and 443. Your proxy does HTTPS and hands both domains to this project's own Caddy, which listens on `127.0.0.1` only, speaks plain HTTP and keeps the limits for each address. Everything else is as above.
+
+1. **DNS:** as in [step 1](#1-point-the-domains-at-the-machine). You need no `secrets/dns_token`.
+2. **Settings:** `cp deploy/behind-a-proxy/env.example .env` and fill it in. Its line `COMPOSE_FILE` makes every `docker compose` command on this page use both files. For `OUTSIDE_SUBNET`, take a private range that `ip route` does not show.
+3. **Admin key:** as in [step 4](#4-make-the-two-secrets), without the DNS token.
+4. **Certificates:** the page's is an ordinary one, which your proxy may get by itself. The stage's is a wildcard certificate, so it needs proof through DNS: a DNS module in your proxy, or a tool such as [acme.sh](https://github.com/acmesh-official/acme.sh). If your proxy is Caddy and only the certificate's file has changed, `caddy reload` does nothing without `--force`.
+5. **Start:** `docker compose build`, then `docker compose up -d`.
+6. **Your proxy:** send both domains to `127.0.0.1` and your `LOCAL_PORT`. `deploy/behind-a-proxy/site.caddy` is an example for Caddy.
+7. **Check:** steps [6](#6-check) and [7](#7-let-the-real-models-in) above.
+
+Three things your proxy must do:
+
+- **Say who the visitor is.** It must set `X-Forwarded-For` to the visitor's address and throw away what the visitor sent under that name. Caddy does this by itself. For nginx it is `proxy_set_header X-Forwarded-For $remote_addr;`. Otherwise the limits hit everyone together, or anyone can get around them.
+- **Keep the name.** The `Host` header must arrive as the visitor sent it. nginx needs `proxy_set_header Host $host;`.
+- **Pass on `/events` at once.** Caddy does; leave out `flush_interval -1`, because with it people who have left can still be counted as here. nginx needs `proxy_buffering off;` and a long `proxy_read_timeout`.
+
+Your proxy's own log may hold a visitor's private id, which is part of the address (`?me=`). Whoever has it can act as that visitor. A Caddy writes it down whenever somebody leaves, even without an access log. To keep it out, put what is in `deploy/private-log.caddy` among your Caddy's global options; it does not work inside a site.
+
+Only Caddy has been tried as the proxy in front.
+
 ## Settings
 
 ### In `.env`
@@ -274,14 +297,15 @@ Stop the app, set the data aside as above, and start the app.
 
 1. Make a backup.
 2. Write down the version you have: `git rev-parse HEAD`
-3. Then:
+3. Then, with the version you want, such as `origin/main`:
 
 ```sh
-git pull
-docker compose build --pull
-docker compose up -d
-docker compose ps
+git fetch
+git checkout THE-NEW-VERSION
+bash deploy/upgrade.sh
 ```
+
+The script builds the images first and switches after that. If the new version does not build or does not start, it puts the images from before back into service, says so and ends with an error. The folder then still has the new version: `git checkout THE-VERSION-YOU-WROTE-DOWN`.
 
 Pages that were open connect again by themselves and then load themselves again, once. What is being typed stays; what a player had reached in a piece is lost. If the version you come from has no `public/upgrade.js`, its open pages cannot do that yet and have to be reloaded by hand, this one time.
 
@@ -303,7 +327,7 @@ This is so for any version from before pieces could be moved: it stops at the st
 
 **The way out.** `app` has no internet. Its requests go through `egress`, which opens connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, port 443, and to nothing else. The list comes from the menu of models in `server/cook-model.mjs`. If the crowd's server code ever breaks out of its engine, it finds no internal network and no cloud metadata address. It could still talk to those two providers.
 
-**Limits for each address.** They are in `deploy/Caddyfile`. Beyond them, the answer is 429.
+**Limits for each address.** They are in `deploy/common.caddy`. Beyond them, the answer is 429.
 
 | What | At most |
 | --- | --- |

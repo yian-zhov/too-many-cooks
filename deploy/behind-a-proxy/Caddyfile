@@ -1,0 +1,22 @@
+# The site's own Caddy when another reverse proxy already has ports 80 and 443. It speaks plain HTTP,
+# only to that proxy, and does what the proxy may not be able to: limits by address, and no private ids in the log.
+{
+	auto_https off
+	import private-log.caddy
+	servers {
+		# The proxy on the host arrives under this one address and says in X-Forwarded-For who the visitor is.
+		# From anyone else the header means nothing.
+		trusted_proxies static {$PROXY_ADDRESS}
+		trusted_proxies_strict
+	}
+}
+
+import common.caddy
+
+http://{$SHELL_DOMAIN}:8080 {
+	import page
+}
+
+http://*.{$STAGE_DOMAIN}:8080 {
+	import stage
+}

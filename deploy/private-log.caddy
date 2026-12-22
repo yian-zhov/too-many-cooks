@@ -1,0 +1,12 @@
+# A visitor's private id is part of the address ("?me="). It does not belong in a log.
+log {
+	format filter {
+		wrap json
+		fields {
+			request>uri query {
+				replace me hidden
+			}
+			request>headers>Cookie delete
+		}
+	}
+}

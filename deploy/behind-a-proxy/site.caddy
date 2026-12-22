@@ -1,0 +1,20 @@
+# For your own Caddy, the one with ports 80 and 443. Put your two domains, your port and your certificate in.
+(too_many_cooks) {
+	reverse_proxy 127.0.0.1:18110
+	# Without this, Caddy logs each error with the full address, and the visitor's private id is in it ("?me=").
+	# It still logs the address when a visitor leaves. Only the "log" in ../private-log.caddy, among your Caddy's
+	# global options, keeps the id out of that.
+	handle_errors {
+		respond "The site is away for a moment." {err.status_code}
+	}
+}
+
+cooks.example.com {
+	import too_many_cooks
+}
+
+*.stage-example.net {
+	# A wildcard certificate that something else renews. If your Caddy has a DNS module, use its "dns" line instead.
+	tls /etc/caddy/certs/stage/fullchain.pem /etc/caddy/certs/stage/key.pem
+	import too_many_cooks
+}

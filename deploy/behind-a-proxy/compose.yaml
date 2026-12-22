@@ -1,0 +1,24 @@
+# Goes on top of ../../compose.yaml when another reverse proxy has ports 80 and 443.
+# How to use it: docs/deploy.md, "Behind a reverse proxy you already have"
+services:
+  app:
+    cpus: 1.5
+  egress:
+    cpus: 0.25
+  caddy:
+    cpus: 0.5
+    environment:
+      PROXY_ADDRESS: ${OUTSIDE_GATEWAY:?set it in .env}
+    secrets: !reset []
+    # Only this machine can reach it.
+    ports: !override ["127.0.0.1:${LOCAL_PORT:?set it in .env}:8080"]
+    volumes: ["./deploy/behind-a-proxy/Caddyfile:/etc/caddy/Caddyfile:ro"]
+
+networks:
+  # The proxy on the host reaches Caddy under the gateway's address. It is fixed so that Caddy can trust it and no other.
+  outside:
+    ipam:
+      config: [{ subnet: "${OUTSIDE_SUBNET:?set it in .env}", gateway: "${OUTSIDE_GATEWAY:?set it in .env}" }]
+
+secrets:
+  dns_token: !reset null

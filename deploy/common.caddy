@@ -1,0 +1,71 @@
+# What the two setups share: deploy/Caddyfile, and deploy/behind-a-proxy/Caddyfile. How to use them: docs/deploy.md
+
+# Limits for each address. An IPv6 visitor owns a whole /64, so that counts as one address.
+(limits) {
+	rate_limit {
+		# Whatever makes a model work, checks a key or reports something.
+		zone costly {
+			match {
+				method POST
+				path /prompt /sticker /translate /key /report
+			}
+			key {client_ip}
+			ipv6_prefix 64
+			window 1m
+			events 30
+		}
+		# The admin page's login.
+		zone login {
+			match {
+				path /admin/login
+			}
+			key {client_ip}
+			ipv6_prefix 64
+			window 1m
+			events 10
+		}
+		# Opening the stream of news. This limits how fast, not how many stay open.
+		zone streams {
+			match {
+				path /events
+			}
+			key {client_ip}
+			ipv6_prefix 64
+			window 1m
+			events 60
+		}
+		# Everything together. Someone who plays a game with shared data sends about 10 requests a second.
+		zone all {
+			key {client_ip}
+			ipv6_prefix 64
+			window 10s
+			events 500
+		}
+	}
+	handle_errors 429 {
+		header content-type application/json
+		respond `{"error":"fast"}` 429
+	}
+}
+
+# The page itself.
+(page) {
+	import limits
+	header Strict-Transport-Security "max-age=31536000"
+
+	# No "flush_interval -1": Caddy passes on the event stream at once anyway, and with it Caddy would go on
+	# reading for visitors who have left, so the server would count them as still here.
+	reverse_proxy app:4747
+}
+
+# The stage, where the crowd's code runs. Nothing else is served there.
+(stage) {
+	import limits
+	@stage path /stage /trial
+	handle @stage {
+		reverse_proxy app:4747
+	}
+	handle {
+		respond 404
+	}
+}
