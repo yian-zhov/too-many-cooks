@@ -1,4 +1,4 @@
-// The watchdog in the real main page script: which script is skipped after a stage has gone silent.
+// The watchdog in the real main page script: which script is skipped after a stage has gone silent, and that none is after one was loaded again.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { menuFor, PROVIDERS } from "../server/cook-model.mjs";
@@ -48,4 +48,71 @@ test("nobody is blamed for what an earlier stage ran, or for a list that is none
   hang();
   for (const scripts of [undefined, 5, [], [null], [["x"]], [["x", 5]]]) { fromStage({ drawn: 1, scripts }); hang(); }
   assert.equal(crashes().length, before);
+});
+
+const loadAgain = () => { const old = $("stage").children[0]; old.onload(); old.onload(); assert.notEqual($("stage").children[0], old, "a new stage, because the page in the old one may be any"); };
+const isPlaying = () => frame().heard.some((m) => m.pieces);
+const click = () => { browser.gesture.isActive = true; fromStage({ touched: true }); browser.gesture.isActive = false; };
+
+test("a piece that loads the page again gets a new stage with everything on it, and nobody is blamed", () => {
+  const before = crashes().length;
+  show(piece("game", 10, "g1", "g1"), piece("clock", 11, "k1", "k1"));
+  fromStage({ drawn: drawn().no, scripts: [["g1", "g1"], ["k1", "k1"]] });
+  fromStage({ running: "g1", script: "g1" });
+  loadAgain();
+  fromStage({ ready: true });
+  assert.deepEqual([shown().sort(), crashes().length], [["g1", "k1"], before]);
+  assert.ok(drawn().shared, "the shared data comes along, as with the first stage");
+  assert.equal(drawn().enter, null);
+});
+
+test("a piece that does it again and again waits longer each time, but never more than ten seconds", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pass = (ms) => { now += ms; t.mock.timers.tick(ms); }, before = crashes().length;
+  now += 60_000;
+  const waits = [];
+  for (let i = 0; i < 7; i++) {
+    loadAgain();
+    fromStage({ ready: true });
+    let waited = 0;
+    for (; !isPlaying(); waited += 100) { pass(100); fromStage({ beat: true }); assert.ok(waited < 20_000); }
+    waits.push(waited);
+  }
+  assert.deepEqual(waits, [0, 1000, 2000, 4000, 8000, 10_000, 10_000]);
+  assert.deepEqual([crashes().length, shown().sort()], [before, ["g1", "k1"]]);
+
+  click(); // "Play again": what a visitor asked for does not wait, once for each stage.
+  loadAgain();
+  fromStage({ ready: true });
+  assert.equal(isPlaying(), true);
+  loadAgain();
+  fromStage({ ready: true });
+  assert.equal(isPlaying(), false);
+  pass(10_000);
+  assert.equal(isPlaying(), true);
+  pass(10_000); // It has played for a while.
+  loadAgain();
+  fromStage({ ready: true });
+  assert.equal(isPlaying(), true);
+});
+
+test("a stage cannot say by itself that somebody clicked", () => {
+  loadAgain();
+  fromStage({ ready: true });
+  const before = isPlaying();
+  fromStage({ touched: true });
+  loadAgain();
+  fromStage({ ready: true });
+  assert.deepEqual([before, isPlaying()], [false, false]);
+});
+
+test("the keyboard stays in the crowd's page when it was there", () => {
+  $("stage").children[0].focus();
+  loadAgain();
+  fromStage({ ready: true });
+  assert.equal(document.activeElement, $("stage").children[0]);
+  $("prompt").focus();
+  loadAgain();
+  fromStage({ ready: true });
+  assert.equal(document.activeElement, $("prompt"));
 });

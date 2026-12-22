@@ -130,16 +130,20 @@ export function compare(before, after) {
   ].slice(0, 8);
 }
 
+// For the model. Any page may be in the frame then, so nothing more is found out there.
+export const RELOADS = "the code loads the page again, with location.reload(), location.href = ... or the like. All pieces share that page, so everything on it goes away and starts anew, for one click in this piece. Never do that. To play again, write a function that sets your own variables back to their first values, clears what is over and draws again, and call that";
+
 const keeps = (html) => /\bkeep\s*\(/.test(html);
 // The whole trial. `part(kind, html, check, next)` opens the piece anew and resolves to what runCheck or look says,
-// to { hangs: true }, or to null if there is nothing to be told. Resolves to { check, worse }, or to null if nothing came out.
+// to { hangs: true }, to { reloads: true }, or to null if there is nothing to be told. Resolves to { check, worse }, or to null if nothing came out.
 export async function tryPiece({ html, check, was }, part) {
   const after = await part("look", html);
   if (after?.hangs) return { check: null, worse: ["the browser hangs: something in the code never ends"] };
-  const own = check ? await part("check", html, check) : null;
+  const own = check && !after?.reloads ? await part("check", html, check) : null;
+  if (after?.reloads || own?.reloads) return { check: null, worse: [RELOADS] };
   // Once that one has been looked at, this one takes over in the same frame, if both keep something.
   const before = was ? await part("look", was, undefined, keeps(was) && keeps(html) ? html : undefined) : null;
-  const known = after && (!was || (before && !before.hangs));
+  const known = after && (!was || (before && !before.hangs && !before.reloads));
   if (!own && !known) return null;
   // A check that is just as happy with the version the visitor complained about cannot fail.
   const same = was && own?.ok ? await part("check", was, check) : null;

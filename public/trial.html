@@ -8,6 +8,7 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
 <script type="module">
 /* __PARTS__ */
 (() => {
+  closeDoors(window);
   // The real ones, before the clock takes their place. The libraries use what is on the window, so it has to be there.
   const shell = window.parent, say = (m) => shell.postMessage(m, "*"), realNow = performance.now.bind(performance);
   let errors = []; // of the version that runs now
@@ -29,6 +30,8 @@ window.onerror = () => { parent.postMessage({ broken: true }, "*"); };
 
   const libs = createLibs({ say });
   let loading = 0;
+  // A page that is told to load again goes on until the next one has come, and might get to the end of the trial before that.
+  addEventListener("beforeunload", () => say({ leaves: true }));
 
   // `next` is the version that takes over at the end, `kept` what the one before this left, `end` when the real time is up.
   function open({ html, next, box, ms, theme }, { kept, end = realNow() + ms } = {}) {

@@ -80,7 +80,8 @@ export class El extends EventTarget {
   focus() { El.focused = this; }
   setSelectionRange(from, to) { Object.assign(this, { selectionStart: from, selectionEnd: to }); }
   requestSubmit() { return this.onsubmit(new Event("submit")); }
-  showModal() { this.open = true; }
+  showModal() { this.open = this.modal = true; }
+  show() { this.open = true; this.modal = false; }
   close() { if (this.open) { this.open = false; this.dispatchEvent(new Event("close")); } }
 }
 

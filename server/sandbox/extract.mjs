@@ -59,6 +59,17 @@ export function takeServerCode(html) {
 // The code of every script a browser would run.
 export const browserScripts = (html) => [...scripts(html)].filter((s) => s.code !== null && !OURS.includes(s.type)).map((s) => s.code);
 
+// Everything but the scripts.
+export function withoutScripts(html) {
+  const kept = [];
+  let from = 0;
+  for (const script of scripts(html)) {
+    kept.push(html.slice(from, script.from));
+    from = script.to;
+  }
+  return [...kept, html.slice(from)].join("");
+}
+
 // What browsers may see of an answer that is still being written. It only ever grows:
 // the start of a script tag is held back, because it may turn out to open server code.
 export const visibleSoFar = (text) => takeServerCode(text).html.replace(/<(?:s(?:c(?:r(?:i(?:pt?)?)?)?)?)?$/i, "");

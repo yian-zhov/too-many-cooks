@@ -100,7 +100,7 @@ A piece gets a library with `const THREE = await use("three")`. Scripts may use 
 
 All three are under the MIT license, which lies beside each. They come unchanged from the npm packages.
 
-- A library is loaded when a piece first asks for it, and all pieces share one copy. The main page fetches the text and hands it to the stage, which imports it from a `blob:` address. The stage itself still has no network. The files are sent compressed, and browsers keep them for good: the path holds the version, so a new version needs a new path.
+- A library is loaded when a piece first asks for it, and all pieces share one copy. The main page fetches the text and hands it to the stage, which imports it from a `blob:` address. The stage itself still may not load anything. The files are sent compressed, and browsers keep them for good: the path holds the version, so a new version needs a new path.
 - When a change needs a piece's script started again, the old script stops first, then the new one starts out of sight, and the two change places in one frame once it has drawn, or after a second. Typing, choices, the cursor, scrolling and what `keep` holds go on; a first value the source has changed becomes new. While someone composes letters with an input method in the piece, the change waits.
 - When a piece is replaced or removed, or the visitor goes to another page, its render loops, physics runners and animations stop and its WebGL contexts are given back.
 - A browser allows only so many WebGL contexts (Safari 16, Chrome on Android about 8), so the stage uses at most 12, or 6 on touch screens. When they run out, the piece that has had one longest becomes a still picture. It starts again when there is room or when someone touches it. One piece can have 3.
@@ -199,7 +199,7 @@ Over the sending budget, values wait and only the newest one of each key is sent
 
 The data is saved next to the event log as `<EVENT_LOG>.shared.json`, at most once a second and when the server is told to stop. A crash can lose the last second. At startup the data catches up with the changes that came after it was saved. A file in the old format, a plain list, or one from another event log is refused with a message; move it away to start with empty data.
 
-The stage has no network. Requests go to the main page, which treats them as untrusted and passes them on. All pieces run in one stage, so **a piece can pretend to be another one** and change its data. That is accepted here.
+The stage may not load or send anything by itself; [What keeps the stage apart](#what-keeps-the-stage-apart) says how, and what is left. Requests go to the main page, which treats them as untrusted and passes them on. All pieces run in one stage, so **a piece can pretend to be another one** and change its data. That is accepted here.
 
 When a piece is replaced, its timers, its `shared` listeners and its listeners on `document` and `window` stop. Listeners on `document.body`, or on a document reached some other way such as `root.ownerDocument`, do not.
 
@@ -237,10 +237,42 @@ The menu of providers and models is `PROVIDERS` in `server/cook-model.mjs`. The 
 
 - A key is kept in the player's browser, one per provider, after the provider has accepted it in a free request (`POST /key`).
 - Each prompt, sticker and translation carries the key to this server, which passes it to the provider. The server holds it in memory until that request is finished. It never writes, logs or broadcasts it. What stays in memory until the server stops is a salted hash, to tell [who has opened how many pages](#room-for-everyone).
-- The stage, where the crowd's code runs, is on another origin and is never told the key.
-- Whoever runs the server could read the keys that pass through. The panel tells players to use a key with a spending limit.
+- The stage, where the crowd's code runs, is on another origin and is never told the key. A piece can still ask for it; see [Fake key boxes](#fake-key-boxes).
+- Whoever runs the server could read the keys that pass through.
+- **Make a key only for this site, and give it a spending limit.** Then a key that gets out costs little and can be deleted without harm. The panel says so too.
 
-`POST /prompt` answers 400 with `{"error":"key"}` if the key is missing or malformed, and `{"error":"model"}` if the model is not on the menu. If the prompt would open a page and may not, it answers 409 `own-pages`, 429 `pages-fast` or 503 `site-full`. With 10 prompts of the same person not done yet it answers 429 `own-prompts`, see [Room for everyone](#room-for-everyone), and 503 `full` when 300 wait in line. With `{"again": "<job id>"}` instead of a prompt it thinks again about an answer of the last ten minutes, by the same rules; that also answers 410 `gone`, and 429 `fast` after 3 at once and one more every 10 seconds. A failing model is never replaced by the demo cook.
+### Fake key boxes
+
+A piece can draw a box that looks like the real one. So the stage looks at everything a visitor pastes, drops, types, composes or has filled in before any piece does. What looks like a DeepSeek or Gemini key goes no further, and the main page shows a notice that no piece can cover.
+
+| Where | What happens to a key |
+| --- | --- |
+| Pasted, dropped or filled in on the stage | No piece gets any of it |
+| Typed on the stage | It is stopped as soon as it is certain. A piece has seen the first 14 to 18 characters by then, seldom up to 22, and 42 of the one new Gemini key in about 5,000 that has no digit |
+| In a prompt | It is not sent, and the text comes back with `[key]` in its place. The server refuses it as well: 400 `secret` |
+| In shared data, a call to server code or the name of a page | The main page and the server refuse it. The main page also knows the player's own key backwards, in the usual encodings and in parts, from 20 characters on |
+
+It looks for the shape of a key, so it cannot stop everything:
+
+- a keyboard that a piece draws on the screen, and that is clicked
+- a key without its beginning ("enter only the last half"), or with other characters mixed in
+- what a piece has encrypted or shifted before it sends it on
+- the first characters of a key that is typed, see above
+- a key that is read aloud, or is in a picture or a file
+- keys of other providers that look different
+
+Games get every key press as it is, also held down. A word such as `disk-` followed at once by 16 hexadecimal digits, or by letters with digits in four places, is taken for a key when it is typed, but not when it is pasted whole.
+
+### What keeps the stage apart
+
+- **The content security policy** in `server/origins.mjs`: nothing may be loaded or sent, except pictures and media from `data:` and `blob:`. Only the stage's own scripts run, known by their hashes, and code that they start themselves. So a frame inside the stage runs no script, and neither does an attribute such as `onclick="..."`; use `addEventListener`.
+- **The sandbox**: no forms, no windows, no storage, and an origin of its own.
+- **`public/stage-doors.js`** takes away what the policy does not cover, before any piece runs: WebRTC, reading the clipboard, rewriting the document, `EditContext` and closed shadow roots.
+- If a piece loads the stage's page again or sends it to another one, the main page throws the stage away and starts a new one, with all its pieces and the shared data; what they had in `keep` or in variables is lost. Nobody can tell which piece it was, so no script is skipped or reported. After a click or a key press on the stage, as for "Play again", the new one plays at once. Otherwise it waits: a second between two starts, then twice as long each time, up to ten seconds, until a stage has played for ten seconds.
+
+This is not quite the same as no network. Tried with Chromium in December 2026, `<link rel="prerender">` still sends a request to any address, and a frame, or the stage itself, that is sent to another address still makes the browser look up its name before the policy stops it. No code on a page can prevent the last one. So a piece can tell a server elsewhere what it knows, and that someone is watching. That is why a key must not get into the stage in the first place. `dns-prefetch` and `preconnect` could not be tried, and neither could Firefox and Safari.
+
+`POST /prompt` answers 400 with `{"error":"key"}` if the key is missing or malformed, `{"error":"secret"}` if there is a key in the prompt, and `{"error":"model"}` if the model is not on the menu. If the prompt would open a page and may not, it answers 409 `own-pages`, 429 `pages-fast` or 503 `site-full`. With 10 prompts of the same person not done yet it answers 429 `own-prompts`, see [Room for everyone](#room-for-everyone), and 503 `full` when 300 wait in line. With `{"again": "<job id>"}` instead of a prompt it thinks again about an answer of the last ten minutes, by the same rules; that also answers 410 `gone`, and 429 `fast` after 3 at once and one more every 10 seconds. A failing model is never replaced by the demo cook.
 
 ## How a prompt is cooked
 
@@ -248,7 +280,7 @@ Each prompt takes two calls of the model, and a third if the answer cannot be us
 
 1. **Plan.** A cheap call without deep thinking sees a list of the pieces and what this visitor asked for lately. It says which piece the request is about, what kind of change it is, and whether the writer has to think.
 2. **Write.** The model sees the whole code of that one piece, its notes, the earlier requests about it and the errors its script threw in its author's browser. Of the rest of the page it sees one line for each piece, and at most three other pieces' code if the plan asks for them. It answers with edits ("find this, put that") or with whole new code.
-3. **Try.** What was written with thought is played before it goes live, in hidden sandboxed frames in its author's browser: up to four parts of at most 4 seconds, with a clock turned by hand and an empty `shared`. The model writes a check for its own change, which returns whether it holds and what it saw. The old version is played as well: a check that is content with that one too counts for nothing, and new errors, emptied lists, an empty canvas or a picture that has stopped are noticed without any check. The effects are not tried.
+3. **Try.** What was written with thought is played before it goes live, in hidden sandboxed frames in its author's browser: up to four parts of at most 4 seconds, with a clock turned by hand and an empty `shared`. The model writes a check for its own change, which returns whether it holds and what it saw. The old version is played as well: a check that is content with that one too counts for nothing, and new errors, emptied lists, an empty canvas or a picture that has stopped are noticed without any check. A change that loads the page again fails too. The effects are not tried.
 4. **Mend.** An edit that does not match, an answer that leaves code and place exactly as they were, a script that does not compile, server code that fails or a change that did not hold goes back once, with what was wrong. After that it goes live whatever comes out, and its author reads what was seen. If only the check was no good, a new check is enough and the code stays as it is.
 
 If neither answer can be used, nothing goes live and the prompt fails with one of these. The last answer decides:
@@ -418,12 +450,15 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/cook-model.mjs` | The menu of models, and the real cook |
 | `public/index.html`, `public/style.css` | The main page |
 | `public/shell.js` | Prompts, and the watchdog that rebuilds a hung stage |
+| `public/pace.js` | How long a new stage waits when a piece keeps loading the page again |
 | `public/steady.js` | Shows each piece's newest version, at most one every two seconds |
 | `public/votes.js`, `public/taken.js` | The vote on a wipe, and the note to someone who has lost a piece |
 | `public/notes.js` | At most two bars above the prompt, the open tray counted, and a lost piece first |
 | `public/site.js`, `public/places.js`, `public/place.js` | The page the visitor is on, and the way to the others |
 | `public/stream.js` | The connection that brings the news, and when it is tried again |
 | `public/panel.js`, `public/keys.js` | Choosing a model, and the player's keys |
+| `public/key-shape.js` | What the keys of the providers look like, for the stage, the main page and the server |
+| `public/own-key.js`, `public/beware.js` | Finds keys in what the stage sends on, and the notice about a fake box |
 | `public/view.js` | Shrinks the page beside the open list |
 | `public/feed.js`, `public/feed-list.js`, `public/spots.js` | The list of what everyone did, and what it points at on the page |
 | `public/translate.js`, `public/offers.js` | The button that translates a prompt, and what stands below each prompt |
@@ -435,6 +470,7 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/piece-scope.js` | What a script is given: timers, `document` and `window` that end with their piece |
 | `public/i18n.js`, `public/i18n/` | The interface's words |
 | `public/stage.html` | Draws the pieces and the effects, and runs the crowd's code |
+| `public/stage-guard.js`, `public/stage-doors.js` | Keeps API keys out of the stage, and closes the ways out that the policy leaves open |
 | `public/stage-turns.js` | One script at a time, so the shell knows whose code hangs |
 | `public/stage-smash.js` | The old version breaking apart |
 | `public/stage-glide.js` | A moved piece gliding to its new place |
@@ -469,7 +505,7 @@ The setup in [docs/deploy.md](docs/deploy.md) takes care of HTTPS, the stage's d
 - **Limits per person.** The queue shares its burners fairly between people, but a person is only an id the browser makes up for itself. Anyone can invent more ids, which also give more votes. The limit on shared data is per id too; the limits per piece, per page and on sending hold for everyone together. Key checks are limited per id and to about 5 a second for everyone together. Opening pages and prompts under way are counted per API key as well, so there a new id is not enough, but someone with several keys counts as several people.
 - **Limit by address.** The server has none, and behind a proxy it sees only the proxy. [The setup](docs/deploy.md#security) sets limits in Caddy. They do not cover how many `/events` connections one address keeps open: each counts as somebody on the page.
 - **HTTPS.** Keys pass through this server, so the main page needs HTTPS. [The setup](docs/deploy.md#put-it-on-the-internet) has it.
-- **Fake key forms.** The crowd's code can draw a form that asks for a key and share what is typed into it. The real panel is a dialog over the whole page, outside the stage, but not everyone will tell them apart.
+- **Fake key forms.** The crowd's code can draw a form that asks for a key. What looks like one is stopped before a piece gets it, but [not every trick](#fake-key-boxes) is, and what a piece knows [can leave the browser](#what-keeps-the-stage-apart). Tell your players to make a key only for your site, with a spending limit. The real panel is a dialog over the whole page, outside the stage.
 - **Real models.** All four models on the menu were tried with the eval on 2026-12-21; the results are in the comments of `server/cook-model.mjs`. Small changes to the instructions since then have not been tried again; see [Trying models](#trying-models).
 
 ## License

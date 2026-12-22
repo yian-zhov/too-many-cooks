@@ -1,4 +1,5 @@
 import { createAgain } from "./again.js";
+import { createBeware } from "./beware.js";
 import { createBroke } from "./broke.js";
 import { createDown } from "./down.js";
 import { createEntered } from "./entered.js";
@@ -8,10 +9,13 @@ import { createWords, translatePage } from "./i18n.js";
 import { HOME, NAME, nameOf, pageOf, pathOf, THEME } from "./place.js";
 import { createPlaces } from "./places.js";
 import { createKeys } from "./keys.js";
+import { withoutKeys } from "./key-shape.js";
 import { createLibrary } from "./libs.js";
 import { createNotes } from "./notes.js";
 import { createOffers } from "./offers.js";
 import { createOnline } from "./online.js";
+import { createWatch } from "./own-key.js";
+import { createPace } from "./pace.js";
 import { createPanel } from "./panel.js";
 import { createReactions } from "./reactions.js";
 import { createSky } from "./reaction-sky.js";
@@ -40,7 +44,16 @@ const menu = JSON.parse($("menu").textContent);
 
 const STAGE = document.querySelector("meta[name=stage]").content;
 const me = (localStorage.me ??= crypto.randomUUID());
-const post = (path, body) => fetch(`${path}?me=${me}`, { method: "POST", body: JSON.stringify(body) });
+// Every request with a body goes through here. A key may leave as `apiKey` and in no other way: whatever else is sent, others can read.
+// What a trial saw comes from a hidden frame, where nobody can type.
+async function post(path, body) {
+  const { apiKey: _, ...said } = body;
+  if (path !== "/tried" && watch.stops(said)) {
+    beware.show();
+    return Response.json({ error: "secret" }, { status: 400 });
+  }
+  return fetch(`${path}?me=${me}`, { method: "POST", body: JSON.stringify(body) });
+}
 async function getJson(path, signal) {
   const res = await fetch(path, { signal });
   if (!res.ok) throw new Error(`${path} answered ${res.status}`);
@@ -75,6 +88,10 @@ let stageNo = Math.floor(Math.random() * 1e9); // Random, so a reload or a secon
 let sheetNo = 0;
 let scripts = []; // [job id, run] of what runs on the stage, the last started last, as it said when it drew the last sheet.
 let stagePage = null; // The page whose shared data the stage has.
+const pace = createPace();
+let playsAt = 0, resting; // When the stage may start to play, and the timer until then.
+let touched = false; // The visitor clicked or pressed a key on this stage.
+let getsKeyboard = false; // It was in the stage before this one. A frame keeps it only once its page is there.
 let from = null; // Where on the screen the page being visited opens from.
 const banned = new Set(); // Scripts that hung this browser, by their run: a version with another color would only bring them back.
 let drawn = new Set(); // The jobs this stage has drawn something of.
@@ -108,6 +125,9 @@ async function lend(name) {
   if (asker === frame) tellStage(message);
 }
 
+function parsed(json) {
+  try { return JSON.parse(json); } catch { return json; }
+}
 // For the scripts on the stage. A refusal of the whole request is thrown as the reason they get, in the words of server/shared.mjs.
 async function askData(path, body) {
   const res = await post(path, body);
@@ -118,6 +138,11 @@ const link = createLink({
   answer: (answers) => tellStage({ answers }),
   post: async (ops) => (await askData("/shared", { ops })).answers,
   call: (request) => askData("/call", request),
+  isSecret(piece, key, json) {
+    const found = watch.stops([key, parsed(json)], piece);
+    if (found) beware.show();
+    return found;
+  },
 });
 
 // A place for the crowd's code, on an origin that was never used before.
@@ -128,15 +153,34 @@ function newFrame(path) {
   it.src = `${STAGE.replace("{n}", stageNo++)}${path}`;
   return it;
 }
-function openStage() {
+function openStage(wait = 0) {
   ready = false; running = null; lastBeat = performance.now();
+  clearTimeout(resting);
+  playsAt = lastBeat + wait;
+  touched = getsKeyboard = false;
   scripts = [];
   stagePage = null;
   drawn = new Set();
   entered.clear();
   link.reset();
   frame = newFrame("/stage");
+  // A stage loads once. Another page in its place may come without the guard of stage-guard.js.
+  let loads = 0;
+  const mine = frame;
+  mine.onload = () => { if (++loads > 1 && mine === frame) stageLeft(); };
   $("stage").replaceChildren(frame);
+}
+// A piece has loaded the page again or gone to another one, often for "Play again". Nobody can tell which piece it was, so none is to blame.
+function stageLeft() {
+  const hadKeyboard = document.activeElement === frame;
+  openStage(pace.waitAfter(touched));
+  getsKeyboard = hadKeyboard;
+}
+// The stage is there. Until this it has nobody's code.
+function play() {
+  ready = true;
+  pace.begins();
+  paint();
 }
 
 const entered = createEntered({ page: globalThis, document, frame: () => frame, show: (on) => $("stage").classList.toggle("entered", on) });
@@ -183,7 +227,13 @@ function newestScript() {
 addEventListener("message", ({ source, data }) => {
   if (source !== frame.contentWindow || !data) return;
   lastBeat = performance.now();
-  if (data.ready) { ready = true; paint(); }
+  if (data.ready && !ready) {
+    if (getsKeyboard) frame.focus();
+    const wait = playsAt - lastBeat;
+    if (wait > 0) resting = setTimeout(play, wait); else play();
+  }
+  if (data.touched && navigator.userActivation.isActive) touched = true;
+  if (data.secret) beware.show();
   if (data.drawn) scripts = data.scripts;
   if (data.running) { running = { job: data.running, run: data.script }; tellStage({ go: running.job }); }
   if (data.ran === running?.job) running = null;
@@ -198,16 +248,19 @@ addEventListener("message", ({ source, data }) => {
 // The crowd's code can hang its own process, not this one. Drop the stage, skip the culprit, go on.
 setInterval(() => {
   if (document.hidden) { lastBeat = performance.now(); return; }
-  if (performance.now() - lastBeat < HANG_MS) return;
+  if (performance.now() - lastBeat >= HANG_MS) dropStage();
+}, 500);
+function dropStage() {
   // A stage that never got ready ran nobody's code, so nobody is to blame.
   const culprit = ready && (running ? running.run : newestScript());
   if (culprit) { banned.add(culprit); post("/crash", { run: culprit }); }
   openStage();
-}, 500);
+}
 document.addEventListener("visibilitychange", () => { lastBeat = performance.now(); });
 
-// The key is read from storage only here and in keys.js, and goes only to /prompt, /sticker, /translate and /key. The stage never hears of it.
+// The key is read from storage only in keys.js, and goes only to /prompt, /sticker, /translate and /key. The stage never hears of it.
 const keys = createKeys({ providers: menu.providers, storage: localStorage });
+const watch = createWatch({ keys: keys.all });
 const panel = createPanel({ $, words, providers: menu.providers, keys, onReady: () => $("ask").requestSubmit(), async check(provider, apiKey) {
   try {
     const res = await post("/key", { provider, apiKey });
@@ -216,7 +269,8 @@ const panel = createPanel({ $, words, providers: menu.providers, keys, onReady: 
     return { valid: false, kind: "other" };
   }
 } });
-$("model").hidden = menu.demo; // The demo cook needs neither a model nor a key.
+$("model").hidden = $("beware-key").hidden = menu.demo; // The demo cook needs neither a model nor a key.
+const beware = createBeware({ $, openPanel: () => panel.open(), report: () => $("flag").onclick(), onClose: () => tellStage({ calm: true }) });
 const stickers = createStickers({ $, words, calm, load: getJson, post: (body) => post("/sticker", body), reactions: () => reactions,
   order, askKey, mine: { has: (id) => myJobs.has(id), add: remember }, report: (thing) => report.open([thing]),
   onGone(ids) { ids.forEach((id) => { reactions.drop(id); sky.drop(id); }); report.drop(ids); } });
@@ -383,6 +437,7 @@ function backToNow() {
 // Takes this visitor to another page, and nobody else.
 function visit(page, { at = [50, 50], push = true } = {}) {
   if (page === site.page) return;
+  if (watch.stops(page, "@visits")) return beware.show(); // Everyone can see which pages people are on, also a key in parts.
   if (replay.open) backToNow();
   if (push) history.pushState(null, "", pathOf(page));
   from = at;
@@ -445,6 +500,11 @@ async function send() {
     error = answer.error;
   } catch (e) {
     console.warn(e.message);
+  }
+  if (error === "secret") { // Only what is no key comes back into the field.
+    const left = withoutKeys(prompt);
+    if (left !== prompt && !watch.stops(left)) giveBack(left);
+    return beware.show();
   }
   const back = giveBack(prompt);
   if (error === "key") return panel.open({ wait: back, word: "key-bad" });

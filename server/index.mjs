@@ -33,6 +33,7 @@ import { createDesk } from "./desk.mjs";
 import { openReports } from "./reports.mjs";
 import { downIn } from "./takedown.mjs";
 import { readJson, send } from "./http.mjs";
+import { holdsKey, saysKey } from "../public/key-shape.js";
 import { REACTIONS } from "../public/reaction-set.js";
 import { LIBS } from "../public/libs.js";
 import { HOME, NAME, pageOf } from "../public/place.js";
@@ -111,17 +112,18 @@ setInterval(saveUses, SAVE_MS);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { runner.close(); save(); saveUses(); process.exit(0); });
 
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
-const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "panel.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
+const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "key-shape.js", "own-key.js", "beware.js", "pace.js", "panel.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
 const IMPORTS = files.imports(), PAGE = files.addressed(readFileSync(join(PUBLIC, "index.html"), "utf8")).replace("__IMPORTS__", () => IMPORTS);
 // The list of addresses is the only script that may be written into the page itself.
 const MAY_RUN = `; script-src 'self' 'sha256-${createHash("sha256").update(IMPORTS).digest("base64")}';`;
-const STAGE_PARTS = ["place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-glide.js", "stage-skin.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
-const TRIAL_PARTS = ["piece-scope.js", "stage-skin.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
+const STAGE_PARTS = ["key-shape.js", "stage-doors.js", "stage-guard.js", "place.js", "piece-scope.js", "shared-hub.js", "stage-turns.js", "stage-links.js", "stage-libs.js", "stage-slots.js", "stage-smash.js", "stage-glide.js", "stage-skin.js", "stage-morph.js", "stage-keep.js", "stage-handover.js"]; // Inlined, because the stage may not load anything.
+const TRIAL_PARTS = ["stage-doors.js", "piece-scope.js", "stage-skin.js", "stage-keep.js", "stage-libs.js", "trial-clock.js", "trial-shared.js", "trial-play.js"];
 function inlined(...names) {
   const [html, ...parts] = names.map((name) => readFileSync(join(PUBLIC, name), "utf8"));
   return packed(html.replace("/* __PARTS__ */", () => parts.join("\n")));
 }
 const FRAMES = { "/stage": inlined("stage.html", ...STAGE_PARTS), "/trial": inlined("trial.html", ...TRIAL_PARTS) };
+const STAGE_SCRIPTS = Object.values(FRAMES).flatMap(({ text }) => [...text.toString().matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)].map(([, code]) => createHash("sha256").update(code).digest("base64")));
 const MAX_BODY = { "/shared": 100_000, "/call": 16_000, "/tried": 16_000 }, MAX_OTHER_BODY = 4_000, MAX_REQUESTS = 40;
 
 const REPORTED = { ok: 200, report: 400, unknown: 404, down: 410, fast: 429 };
@@ -197,6 +199,10 @@ async function handle(req, res) {
     if (!viewer) return send(res, 400, { error: "me" });
     const body = await readJson(req, MAX_BODY[url.pathname] ?? MAX_OTHER_BODY).catch(() => null);
     if (!body) return send(res, 400, { error: "body" });
+    // A key belongs in `apiKey`. In any other place it is a mistake or a trick, and others would read it. Shared data is looked at one by one,
+    // in shared.mjs. What a trial saw comes from a piece alone: nobody can type there.
+    const { apiKey: _, ops: __, result: ___, ...said } = body;
+    if (saysKey(said)) return send(res, 400, { error: "secret" });
     if (url.pathname === "/prompt" && Object.hasOwn(body, "again")) {
       const { cook, key, error } = cookFor(body);
       if (error) return send(res, 400, { error });
@@ -272,13 +278,14 @@ async function handle(req, res) {
     if (url.pathname === "/call") {
       const args = listFrom(body.args);
       if (typeof body.piece !== "string" || typeof body.name !== "string" || !args) return send(res, 400, { error: "call" });
+      if (saysKey(args)) return send(res, 400, { error: "secret" });
       if (!mayCall(viewer)) return send(res, 200, { error: "too fast" });
       const { ok, value, error } = await runner.call(body.piece, body.name, args, viewer); // Not its "detail", which quotes the server code's own errors.
       return send(res, 200, ok ? { ok, value } : { error });
     }
     return send(res, 404, {});
   }
-  if (!NAME.test(pageAsked)) return send(res, 400, { error: "page" });
+  if (!NAME.test(pageAsked) || holdsKey(pageAsked)) return send(res, 400, { error: "page" });
   if (url.pathname === "/events") {
     const small = takesGzip(req);
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", vary: "accept-encoding", ...(small && { "content-encoding": "gzip" }) });
@@ -335,6 +342,6 @@ const server = createServer((req, res) => handle(req, res).catch((err) => {
   console.error(err);
   if (!res.headersSent) send(res, 500, {});
 })).listen(PORT, LISTEN_HOST, () => {
-  site = originsFor(env, server.address().port);
+  site = originsFor(env, server.address().port, STAGE_SCRIPTS);
   console.log(`${site.shell} (${demoCook ? "demo cook" : "players bring their own keys"})`);
 });

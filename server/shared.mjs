@@ -1,5 +1,6 @@
 // Data that pieces share between everyone's browsers: pure state, no I/O. Values are kept as JSON text.
 // A piece is named by its id, "page/name", and viewers get the data of the page they are on.
+import { saysKey } from "../public/key-shape.js";
 import { HOME, idOf } from "../public/place.js";
 import { createLimiter } from "./limiter.mjs";
 import { createSealed } from "./sealed.mjs";
@@ -117,6 +118,7 @@ export function createShared({ now = Date.now, saved = NOTHING, down: downThen =
       value = JSON.parse(text);
       json = JSON.stringify(value);
     } catch { return "bad value"; }
+    if (saysKey([key, value])) return "looks like an API key"; // Also from server code: everyone can read what is in here.
     if (op === "send") return send(piece, json);
     if (op === "add") return add(piece, key, value);
     if (op === "push") return push(piece, key, json);

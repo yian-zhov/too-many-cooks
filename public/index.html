@@ -113,8 +113,9 @@ __TAGS__
     <fieldset><legend data-t="provider"></legend><div id="providers"></div></fieldset>
     <fieldset><legend data-t="model"></legend><div id="models"></div></fieldset>
     <label for="apikey" data-t="key"></label>
-    <input id="apikey" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" dir="ltr" aria-describedby="verdict key-note key-advice">
+    <input id="apikey" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" dir="ltr" aria-describedby="verdict key-only key-note key-advice">
     <p id="verdict" role="status"></p>
+    <p id="key-only" data-t="key-only"></p>
     <a id="get" target="_blank" rel="noopener noreferrer"></a>
     <p id="key-note" data-t="key-note"></p>
     <p id="key-advice" data-t="key-advice"></p>
@@ -123,6 +124,16 @@ __TAGS__
       <button id="done" data-t="done"></button>
     </div>
   </form>
+</dialog>
+<dialog id="beware" role="alertdialog" aria-labelledby="beware-title" aria-describedby="beware-say beware-example">
+  <h1 id="beware-title" tabindex="-1" autofocus data-t="beware-title"></h1>
+  <p id="beware-say" data-t="beware-say"></p>
+  <p id="beware-example" data-t="beware-example"></p>
+  <div id="beware-buttons">
+    <button id="beware-close" type="button" data-t="close"></button>
+    <button id="beware-report" type="button" data-t="report"></button>
+    <button id="beware-key" type="button" data-t="beware-key"></button>
+  </div>
 </dialog>
 <dialog id="works" closedby="any" aria-labelledby="works-title">
   <h1 id="works-title" data-t="works"></h1>

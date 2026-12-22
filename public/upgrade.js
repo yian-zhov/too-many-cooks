@@ -2,7 +2,7 @@
 // goes along. See server/build.mjs for the version. Nothing here counts the loads: the server lets no cache keep the page, so the one
 // that comes has the version of the server it comes from.
 const TEXTS = ["prompt", "sticker-ask", "place-name"]; // Never the field for the key.
-const DIALOGS = ["panel", "report", "works"];
+const DIALOGS = ["panel", "report", "works", "beware"];
 const KEPT = "typed";
 
 export function createUpgrade({ $, storage, reload }) {

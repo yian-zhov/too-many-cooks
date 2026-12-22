@@ -1,4 +1,5 @@
 // Runs the server code of the pieces that are live: joins the page, its shared data and the sandbox.
+import { withoutKeys } from "../public/key-shape.js";
 import { idOf } from "../public/place.js";
 import { createLimiter } from "./limiter.mjs";
 import { createSandbox } from "./sandbox/index.mjs";
@@ -6,8 +7,8 @@ import { createSandbox } from "./sandbox/index.mjs";
 // What a piece did itself. "down" and "too-many" are the site's own trouble, so the piece stays.
 const ITS_FAULT = new Set(["timeout", "memory", "stack", "crash", "error", "bad-output"]);
 
-// Strangers write this text: nothing in it may move the cursor, start a new line or turn the reading direction.
-export const quoted = (text) => JSON.stringify(text).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
+// Strangers write this text: nothing in it may move the cursor, start a new line or turn the reading direction. It holds no API key either.
+export const quoted = (text) => JSON.stringify(typeof text === "string" ? withoutKeys(text) : text).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`);
 
 // `quarantine(jobId)` takes a piece down. Each piece may log a little; the limit here is for all of them together.
 export function createRunner({ data, quarantine, log = console.log }) {

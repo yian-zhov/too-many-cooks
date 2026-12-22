@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createAgain } from "../public/again.js";
 import { createTrials } from "../public/trial.js";
+import { RELOADS, tryPiece } from "../public/trial-play.js";
+import { readTrial, verdictOf } from "../server/trials.mjs";
 
 const LOOK = { errors: [], first: {}, most: {}, alive: true, blank: null };
 
@@ -50,6 +52,37 @@ test("a change that never ends is told as that, and messages from anywhere else 
   s.pass(3500);
   await sleep(5);
   assert.deepEqual([s.told[0][1].worse, s.frames.size], [["the browser hangs: something in the code never ends"], 0]);
+});
+
+test("a change that loads the page again does not pass, and the model hears what to do instead", async () => {
+  const again = { check: null, worse: [RELOADS] };
+  const early = setup(() => undefined);
+  early.update(waits);
+  await sleep(5);
+  const [frame] = early.frames;
+  frame.onload();
+  assert.equal(early.told.length, 0, "every frame loads once");
+  frame.onload();
+  await sleep(5);
+  assert.deepEqual([early.told, early.orders, early.frames.size], [[["j1", again]], ["look new"], 0]);
+
+  const says = setup(() => undefined); // The page is still there for a while after the call, and says that it is about to go.
+  says.update(waits);
+  await sleep(5);
+  says.say([...says.frames][0].contentWindow, { leaves: true });
+  await sleep(5);
+  assert.deepEqual(says.told, [["j1", again]]);
+
+  const inCheck = await tryPiece({ html: "new", check: "c", was: "old" }, async (kind) => (kind === "look" ? LOOK : { reloads: true }));
+  assert.deepEqual(inCheck, again);
+  const { fix } = verdictOf(readTrial(again), "");
+  assert.match(fix.error, /location\.reload\(\)[^]*variables/);
+  assert.ok(RELOADS.length <= 400, "server/trials.mjs keeps no more of a line");
+});
+
+test("a change is not measured against a version that loads the page again", async () => {
+  const mended = await tryPiece({ html: "new", check: "c", was: "old" }, async (kind, html) => (html === "old" ? { reloads: true } : kind === "look" ? { ...LOOK, errors: ["Error: x"] } : { ok: true, saw: "s" }));
+  assert.deepEqual(mended, { check: { ok: true, saw: "s" }, worse: [] });
 });
 
 test("nothing is told of a draft that is gone", async () => {

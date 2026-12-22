@@ -1,14 +1,17 @@
 // The shell's end of the shared data: takes requests from the stage and passes them to the server.
-// Everything from the stage is crowd input: only the shape is checked here, and nothing is parsed or run.
+// Everything from the stage is crowd input: only its shape and what must not leave are checked here, and nothing is run.
 const MAX_QUEUE = 40, MAX_WAITING = 200, MAX_CALLS = 10;
 const MAX_VALUE = 8 * 1024, MAX_BATCH = 32_000; // characters
+
+const SECRET = "looks like an API key"; // As in server/shared.mjs.
 
 const isText = (x) => typeof x === "string";
 const wellFormed = (r) => Number.isInteger(r?.id) && isText(r.op) && r.op.length <= 8 && isText(r.piece) && r.piece.length <= 65 && isText(r.key) && isText(r.json);
 
 // `post` sends a list of requests and resolves to one answer for each. `call` sends one call to a piece's server code
 // and resolves to { ok, value } or { error }. `answer` gets [id, answer] pairs; a write is answered with true or the reason.
-export function createLink({ post, call, answer, gapMs = 100 }) {
+// `isSecret(piece, key, json)` finds API keys. They go no further than this.
+export function createLink({ post, call, answer, isSecret = () => false, gapMs = 100 }) {
   let queue = [], busy = false, calls = 0, stage = {}; // `stage` is replaced on reset, so late answers find nobody.
 
   const waiting = () => queue.reduce((n, r) => n + r.ids.length, 0);
@@ -18,6 +21,7 @@ export function createLink({ post, call, answer, gapMs = 100 }) {
     const { id, piece, op, key, json } = request;
     if (key.length > 64) return answer([[id, "bad key"]]);
     if (json.length > MAX_VALUE) return answer([[id, "value too big"]]);
+    if (isSecret(piece, key, json)) return answer([[id, op === "call" ? { error: SECRET } : SECRET]]);
     if (op === "call") return pass(id, { piece, name: key, args: json });
     const last = queue.findLast((r) => r.piece === piece && r.key === key);
     const folds = op === "set" && last?.op === "set";

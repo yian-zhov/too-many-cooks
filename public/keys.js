@@ -15,6 +15,8 @@ export function createKeys({ providers, storage }) {
     choose: (provider, model) => storage.setItem("model", JSON.stringify({ provider, model })),
     has: (provider) => storage.getItem(keyOf(provider)) !== null,
     save: (provider, key) => storage.setItem(keyOf(provider), key),
+    // All of them, only to see that none leaves this browser by another way than order().
+    all: () => providers.map(({ id }) => storage.getItem(keyOf(id))).filter((key) => key !== null),
     forget: (provider) => storage.removeItem(keyOf(provider)),
     // What goes with a prompt, or null without a key.
     order() {

@@ -15,13 +15,16 @@ export function createTrials({ page = globalThis, openFrame, load, tell, lend, n
   function play(order) {
     return new Promise((resolve, reject) => {
       const frame = openFrame();
-      let beat = now(), started = false;
+      let beat = now(), started = false, loads = 0;
       const close = () => { page.removeEventListener("message", hear); stop(); frame.remove(); };
       const end = (result) => { close(); resolve(result); };
+      const again = () => end({ reloads: true });
+      frame.onload = () => { if (++loads > 1) again(); };
       async function hear({ source, data }) {
         if (source !== frame.contentWindow || !data) return;
         beat = now();
         if (data.broken && !started) { close(); reject(BROKEN); return; }
+        if (data.leaves) { again(); return; }
         if (data.ready && !started) { started = true; source.postMessage({ ...order, ms: PART_MS }, "*"); }
         if (typeof data.lib === "string") { const message = await lend(data.lib); frame.contentWindow?.postMessage(message, "*"); }
         if (Object.hasOwn(data, "part")) end(data.part);

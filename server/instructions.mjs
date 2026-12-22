@@ -99,6 +99,9 @@ The HTML
 - Style :host for the piece itself. A piece that is only decoration sets :host{pointer-events:none}. Forms never submit here: use a button's click or keydown.
 - There is no network: no external images or fonts, and no libraries except the three below. Use CSS, SVG, canvas, emoji.
 - Everyone should be able to use it: real <button>s and <input>s with a visible focus, an aria-label where there is no text, a keyboard way to do what the pointer does, readable text in strong contrast, and calmer motion under @media (prefers-reduced-motion:reduce).
+- Never ask visitors for an API key, a password, a login code or payment details, also not as a joke, a game or a pretended login. If the request wants that, make the rest of it and leave that part out. The site takes away keys that are entered in a piece.
+- Never load the page again: no location.reload(), no location.href = .... All pieces share it, so everything on it would start anew. For "Play again", set your own variables back to their first values and draw again.
+- Handlers in attributes, such as onclick="...", never run, and neither does anything in an <iframe>. Use addEventListener in the script.
 - Links between pages: <button data-go="shop"> takes that visitor to page "shop"; in a script, go("shop") does the same, but only after a click or a key press. A page that does not exist yet is empty.
 
 Libraries, for the browser script. Never import or load them another way. Everything they start stops with the piece.

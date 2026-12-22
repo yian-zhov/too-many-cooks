@@ -3,6 +3,7 @@ import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { El, nodeList, Text } from "./fake-dom.mjs";
+import { inputs } from "./fake-input.mjs";
 
 const read = (name) => readFile(new URL(`../${name}`, import.meta.url), "utf8");
 export const tick = () => new Promise((r) => setImmediate(r));
@@ -94,7 +95,7 @@ export async function openStage(globals = {}) {
     getElementById: () => null, getSelection: () => null, createTextNode: (text) => new Text(text),
   });
   const names = {
-    Math, Date, document, parent: shell, innerWidth: 1000, innerHeight: 500, DOMParser: class { parseFromString(text) { return parse(text, nodeFor); } },
+    ...inputs, Math, Date, document, parent: shell, innerWidth: 1000, innerHeight: 500, DOMParser: class { parseFromString(text) { return parse(text, nodeFor); } },
     matchMedia: () => ({ matches: false }), setInterval: (fn, ms) => { const id = setInterval(fn, ms); id.unref(); return id; }, clearInterval, setTimeout, clearTimeout, performance,
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: (n) => { frames[n - 1] = null; },
     addEventListener: (type, fn, o) => (type === "message" ? ears.push(fn) : /^composition/.test(type) ? composing[type] = fn : listeners.addEventListener(type, fn, o)), removeEventListener() {},
