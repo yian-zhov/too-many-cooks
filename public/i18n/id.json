@@ -50,6 +50,8 @@
   "why-site-full": "Situs penuh dan ada orang di setiap halaman. Pakai halaman yang sudah ada, atau coba lagi nanti.",
   "why-server-full": "Tidak ada tempat untuk satu lagi yang butuh server. Minta yang tanpa server, atau coba lagi nanti.",
   "why-own-prompts": "Kamu punya 10 permintaan yang belum selesai. Kirim yang ini setelah salah satunya selesai.",
+  "why-network-busy": "Terlalu banyak permintaan datang dari koneksi internet yang kamu pakai bersama. Coba lagi beberapa menit lagi.",
+  "why-day-full": "Batas perubahan hari ini sudah habis: batasmu, batas jaringanmu, atau batas seluruh situs. Mulai lagi pukul 00:00 UTC.",
   "piece-background": "latar",
   "piece-title": "judul",
   "piece-page": "seluruh halaman",

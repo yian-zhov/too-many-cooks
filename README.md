@@ -46,26 +46,39 @@ A page holds 24 pieces besides its background, effects and theme, and 200,000 ch
 
 ### Room for everyone
 
-This is a playground, so whoever just plays should never notice these rules. They are there so that one person cannot fill the site with pages. The numbers are in `server/pages.mjs` and `server/world.mjs`.
+This is a playground, so whoever just plays should never notice these rules. They are there so that nobody can fill the site alone. The numbers are in `server/pages.mjs`, `server/limiter.mjs`, `server/daily.mjs` and `server/world.mjs`.
 
-| Rule | Value |
+| Rule | Each browser | Each address | Whole site |
+| --- | --- | --- | --- |
+| Prompts, also those of "Think again" | 10 in a row, then one every 20 seconds | 60 in a row, then one every 3 seconds | |
+| Prompts that are not done yet, in line and being cooked | 10 | 60 | 300 in line |
+| Opening pages | 6 in 10 minutes | 60 in 10 minutes | |
+| Pages that only one browser has changed, without home | 3 | | |
+| What changes add to the history in one day, UTC | 2 MB | 20 MB | 200 MB |
+| Stickers | 3 in a row, then one every 10 seconds | 10 in a row, then one every 20 seconds | 20 drawn at once |
+
+- As soon as somebody else changes a page, it belongs to everyone and counts for nobody. Changing a page that is there is not opening it, and a prompt that failed has opened nothing.
+- A place for a prompt is free as soon as one is live, has failed or was taken down. A prompt that is refused for another reason does not count against how fast one may send.
+- For the day, all that a change writes to the event log counts: its code, its notes and what is said about it. Bringing a version back writes it once more, so it counts too. A prompt that is being cooked when the limit is reached still lands. What the site and its owner do by themselves counts for nobody and is never refused.
+- Bringing back, voting, reporting and reactions are not counted with the prompts.
+
+| On the whole site | At most |
 | --- | --- |
-| Pages that only one person has changed | 3 for each person, not counting home. As soon as somebody else changes a page, it belongs to everyone and counts for nobody |
-| Opening pages | 6 in 10 minutes for each person. Changing a page that is there is not counted, and neither is a prompt that failed |
-| Prompts that are not done yet, in line and being cooked | 10 for each person, also those of "Think again". A place is free as soon as one is live, has failed or was taken down |
-| Pieces on the whole site | 240 |
-| Pieces with server code on the whole site | 40 |
+| Pieces | 240 |
+| Pieces with server code | 40 |
 
 A page that is on its way counts like one that is there. The rules are checked when a prompt arrives, before it is planned and, because the plan may name another page, once more before the call that writes. So at most the cheap first call is paid for. Bringing a version back to a page that is not there opens it too.
 
 When the whole site is full, for either of the last two rows:
 
-1. The piece that sinks comes from a page that nobody is on and that one person alone has made; of those, the page that has gone longest without a change. After those come the other pages that nobody is on, in the same order.
+1. The piece that sinks comes from a page that nobody is on and that one person, or people at one address, alone have made; of those, the page that has gone longest without a change. After those come the other pages that nobody is on, in the same order.
 2. Home, and pages with somebody on them, never lose a piece because another page grows.
 3. If there is somebody on every page, no new page can be opened, and a page that grows gives up its own oldest piece. A piece with server code on a page that has no other such piece is refused, after it was written, because only then is it known.
 4. A page that was let in just before the site became full still lands. The site is then over its limit, by at most one page for each burner, until somebody leaves a page and the next change lands.
 
-**Who is one person?** Whoever has the same browser id or the same API key. For that the server makes a salted hash of the key, with a new salt at every start, and keeps it in memory only. It is never written, logged or sent. After a restart only the browser ids are known for older changes. People who share a key count as one person. Without a key, as with `DEMO=1`, only the browser id counts, and anyone can change that; so do not put the demo on the internet without a limit by address.
+**Who is one person?** Whoever has the same browser id. Which API key somebody uses says nothing about who they are. An id is free, so there are limits for each address as well, wide enough for a school or an office behind one address. They only limit how fast and how much: people at one address are never taken for one person when they open pages, vote, or bring something back. Only when the site is full does a page that one address alone has made go first. An IPv6 address counts with its whole /64. The server keeps only a salted hash of the address, with a new salt at every start, and only in memory. It is never written, logged or sent. After a restart the limits for addresses begin anew; what each browser and the site have used that day is read from the event log.
+
+The server sees the address of whoever connects to it. Behind a proxy that is the proxy, so everyone would share one limit: set [`TRUST_CLIENT_IP`](#other-settings).
 
 The first button at the top lists the pages, with the people on each, and opens new ones. Going somewhere moves only the visitor who goes. The crowd's own doors:
 
@@ -196,7 +209,7 @@ The plus in the tray opens everyone's stickers. Describe one, and the player's o
 | Drawn at once | 20 for the whole site, 100 more wait in line |
 | One drawing | 8,000 bytes, 60 shapes, 40 animations, rounds of at most 3 seconds; 2 minutes to answer |
 
-`POST /sticker?me=...` with `{"prompt", "provider", "model", "apiKey"}` answers with one line of JSON for each step, the last being `"live"` or `"failed"` with the reason. It answers 400 `key` or `model`, 409 `busy`, 429 `fast` and 503 `full`. If the player leaves, the drawing is finished all the same, because it is paid for. Only the first 6 characters of a maker's public id are shown.
+`POST /sticker?me=...` with `{"prompt", "provider", "model", "apiKey"}` answers with one line of JSON for each step, the last being `"live"` or `"failed"` with the reason. It answers 400 `key` or `model`, 409 `busy`, 429 `fast` or `network-busy` and 503 `full`. If the player leaves, the drawing is finished all the same, because it is paid for. Only the first 6 characters of a maker's public id are shown.
 
 The pack is in `<EVENT_LOG>.stickers.jsonl` and the counts are in `<EVENT_LOG>.sticker-uses.json`, saved at most once a second. A crash can lose the last second of counts.
 
@@ -263,7 +276,7 @@ Below each prompt in the list, and below the one the replay stands at, is a butt
 
 ## Models and keys
 
-The menu of providers and models is `PROVIDERS` in `server/cook-model.mjs`. The first provider is the default, and so is the first model of each. The server sends the menu with the page and accepts nothing that is not on it.
+The menu of providers and models is `PROVIDERS` in `server/menu.mjs`. The first provider is the default, and so is the first model of each. The server sends the menu with the page and accepts nothing that is not on it.
 
 - A key is kept in the player's browser, one per provider, after the provider has accepted it in a free request (`POST /key`).
 - Each prompt, sticker and translation carries the key to this server, which passes it to the provider. The server holds it in memory until that request is finished. It never writes, logs or broadcasts it. What stays in memory until the server stops is a salted hash, to tell [who has opened how many pages](#room-for-everyone).
@@ -303,7 +316,7 @@ Games get every key press as it is, also held down. A word such as `disk-` follo
 
 This is not quite the same as no network. Tried with Chromium in December 2026, `<link rel="prerender">` still sends a request to any address, and a frame, or the stage itself, that is sent to another address still makes the browser look up its name before the policy stops it. No code on a page can prevent the last one. So a piece can tell a server elsewhere what it knows, and that someone is watching. That is why a key must not get into the stage in the first place. `dns-prefetch` and `preconnect` could not be tried, and neither could Firefox and Safari.
 
-`POST /prompt` answers 400 with `{"error":"key"}` if the key is missing or malformed, `{"error":"secret"}` if there is a key in the prompt, and `{"error":"model"}` if the model is not on the menu. If the prompt would open a page and may not, it answers 409 `own-pages`, 429 `pages-fast` or 503 `site-full`. With 10 prompts of the same person not done yet it answers 429 `own-prompts`, see [Room for everyone](#room-for-everyone), and 503 `full` when 300 wait in line. With `{"again": "<job id>"}` instead of a prompt it thinks again about an answer of the last ten minutes, by the same rules; that also answers 410 `gone`, and 429 `fast` after 3 at once and one more every 10 seconds. A failing model is never replaced by the demo cook.
+`POST /prompt` answers 400 with `{"error":"key"}` if the key is missing or malformed, `{"error":"secret"}` if there is a key in the prompt, and `{"error":"model"}` if the model is not on the menu. If the prompt would open a page and may not, it answers 409 `own-pages`, 429 `pages-fast` or 503 `site-full`. With 10 prompts of the same person not done yet it answers 429 `own-prompts`, for somebody who sends too fast 429 `fast`, for an address with too much under way or too fast 429 `network-busy`, and when the day's limit is used up 429 `day-full`, see [Room for everyone](#room-for-everyone). It answers 503 `full` when 300 wait in line. With `{"again": "<job id>"}` instead of a prompt it thinks again about an answer of the last ten minutes, by the same rules; that also answers 410 `gone`, and 429 `fast` after 3 at once and one more every 10 seconds. A failing model is never replaced by the demo cook.
 
 ## How a prompt is cooked
 
@@ -371,6 +384,7 @@ A browser makes up a private id, which is what lets it vote and send prompts as 
 | `ADMIN_KEY` | | The secret of whoever takes things down, at least 32 characters, or the server does not start. With it there is a page for that at `/admin`; without it everything under `/admin` is 404. A login lasts 12 hours or until the server restarts |
 | `ADMIN_KEY_FILE` | | A file that holds that secret, instead of `ADMIN_KEY`. With both, the server does not start |
 | `BURNERS` | `6` | How many prompts are cooked at once; up to 300 more wait in line, [10 for each person](#room-for-everyone) |
+| `TRUST_CLIENT_IP` | | `1` takes the visitor's address from the header `X-Client-IP`. Set it only behind a proxy that writes this header itself and throws away what the visitor sent, and if nobody can get past the proxy. A request without the header then fails. Without the setting the header means nothing |
 | `DEMO` | | `1` starts the server with the demo cook instead of real models |
 | `DEMO_PACE` | `1` | Delay multiplier for the demo cook; smaller is faster |
 
@@ -383,6 +397,8 @@ npm run crowd -- 200 200 100     # viewers, prompts, players
 ```
 
 It prints the answer codes, the slowest answer, the traffic per viewer, how long a change takes to reach a viewer and the longest gap between updates. `SHELL_ORIGIN` points it at another address, and `HOLD_MS` (default `15000`) sets how long it keeps watching. Players are optional and flood the shared data of the score game. The prompts really change the page. After the first eight, each has a number of its own, because a dish that is there already is no change.
+
+The crowd comes from one address, so of the prompts it sends at once only [the first 60](#room-for-everyone) are accepted and the others get 429. The numbers for 200 prompts below are from before there was that limit.
 
 For reactions, everyone on one page and all throwing:
 
@@ -471,7 +487,8 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `Dockerfile`, `compose.yaml`, `deploy/`, `.env.example` | The setup described in `docs/deploy.md` |
 | `server/language.mjs` | Picks the language and writes the page in it |
 | `server/kitchen.mjs` | The prompt queue |
-| `server/identity.mjs`, `server/limiter.mjs` | Public ids, the marks of API keys, and how often a person may do something |
+| `server/identity.mjs`, `server/limiter.mjs` | Public ids, the marks of addresses, and how often a person and an address may do something |
+| `server/daily.mjs` | How much the history may grow in one day |
 | `server/patch.mjs` | Reads a cook's answer: a line of JSON, then HTML or edits |
 | `server/cook-demo.mjs`, `server/dishes-shared.mjs`, `server/dishes-fx.mjs` | The canned demo cook |
 | `server/triage.mjs`, `server/context.mjs`, `server/tokens.mjs` | The plan, and what the model is sent under its budget |
@@ -480,7 +497,9 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/trial.js`, `public/trial.html`, `public/trial-play.js`, `public/trial-clock.js`, `public/trial-shared.js` | Trying a change in its author's browser |
 | `tools/trial-apart.mjs`, `tools/trial-child.mjs` | The same for the eval, without a browser |
 | `server/instructions.mjs`, `server/prices.mjs` | The instructions for the model that writes, and what a call costs |
-| `server/cook-model.mjs` | The menu of models, and the real cook |
+| `server/menu.mjs`, `server/questions.mjs` | The menu of models, and the whole request a model gets at each step |
+| `public/provider-stream.js`, `tools/key-cook.mjs` | Reads what a provider answers; the cook that asks with a key |
+| `server/remote-cook.mjs`, `server/tickets.mjs` | Not in use yet: a cook without a key, whose answers the player's browser brings, and the tickets for that |
 | `public/index.html`, `public/style.css` | The main page |
 | `public/shell.js` | Prompts, and the watchdog that rebuilds a hung stage |
 | `public/ledger.js`, `public/held.js` | Whose turn it was when a page hung, for the page after it, and the scripts this browser holds back |
@@ -540,11 +559,11 @@ The setup in [docs/deploy.md](docs/deploy.md) takes care of HTTPS, the stage's d
 - **Give the stage its own domain.** Use a wildcard subdomain of a domain that serves nothing else, such as `STAGE_ORIGIN=https://s{n}.stage.example`, with wildcard DNS, a wildcard certificate and a reverse proxy in front of the server; [the setup](docs/deploy.md#put-it-on-the-internet) has the last two. Recovery depends on the browser giving a new subdomain a new process. Browsers may group subdomains of one registrable domain into one process. Tried on a real domain with Chromium 159 on 2026-12-22, with one viewer: a piece with an endless loop was dropped and a new stage was there after about 5 seconds, while the main page never stood still for more than about 50 milliseconds. Firefox and Safari have not been tried.
 - **Cut the server code off from the network.** The engine that runs the server code of pieces has no network, but if someone breaks out of it, Node 22 does not stop its process from opening connections. [The setup](docs/deploy.md#security) lets the server's container reach only the model providers.
 - **Illegal content.** Nothing is checked beforehand and nothing goes by itself. Visitors report with the flag in the header, below a prompt or in the sticker pack, without a key; whoever holds `ADMIN_KEY` takes down; `/admin` lists what was reported, the most reported first, and takes down, undoes or ignores with one click. Later versions that began with a thing or were merged with it are listed with it, to be decided on one by one. A preview there runs only on request, in a frame of the stage's origin and without shared data. A takedown covers one prompt with every copy of what it made, or one sticker: it leaves the page, the history, `/at`, the replay and shared data at once, its server code stops, no model hears of it, and a restart changes nothing. It is one more line in the event log, and the content itself stays in the files on the server, so that it can be undone; whoever must erase it for good has to do that by hand. The version before does not come back by itself. A later version of the same piece may still hold the same thing and keeps its shared data, so look at the other versions in the item and take them down one by one. An open page drops it from the screen, the replay, the list, the tray and its memory as soon as it hears of it, and starts a new stage if it had drawn it; the list then says that the site owner took something down. A changed browser can still keep what it was sent. The number of reporters is only a hint, because anyone can make up more ids.
-- **Limits per person.** The queue shares its burners fairly between people, but a person is only an id the browser makes up for itself. Anyone can invent more ids, which also give more votes. The limit on shared data is per id too; the limits per piece, per page and on sending hold for everyone together. Key checks are limited per id and to about 5 a second for everyone together. Opening pages and prompts under way are counted per API key as well, so there a new id is not enough, but someone with several keys counts as several people.
-- **Limit by address.** The server has none, and behind a proxy it sees only the proxy. [The setup](docs/deploy.md#security) sets limits in Caddy. They do not cover how many `/events` connections one address keeps open: each counts as somebody on the page.
+- **Limits per person.** The queue shares its burners fairly between people, but a person is only an id the browser makes up for itself. Anyone can invent more ids, which also give more votes. The limit on shared data is per id too; the limits per piece, per page and on sending hold for everyone together. Key checks are limited per id and to about 5 a second for everyone together. Prompts, stickers, opening pages and what the history grows by are [limited for each address as well](#room-for-everyone), so there a new id is not enough, but someone with several addresses gets the limit several times.
+- **Limit by address.** The server has some, see [Room for everyone](#room-for-everyone), but behind a proxy it needs `TRUST_CLIENT_IP` to know the visitors apart. [The setup](docs/deploy.md#security) sets that, and more limits in Caddy. They do not cover how many `/events` connections one address keeps open: each counts as somebody on the page.
 - **HTTPS.** Keys pass through this server, so the main page needs HTTPS. [The setup](docs/deploy.md#put-it-on-the-internet) has it.
 - **Fake key forms.** The crowd's code can draw a form that asks for a key. What looks like one is stopped before a piece gets it, but [not every trick](#fake-key-boxes) is, and what a piece knows [can leave the browser](#what-keeps-the-stage-apart). Tell your players to make a key only for your site, with a spending limit. The real panel is a dialog over the whole page, outside the stage.
-- **Real models.** All four models on the menu were tried with the eval on 2026-12-21; the results are in the comments of `server/cook-model.mjs`. Small changes to the instructions since then have not been tried again; see [Trying models](#trying-models).
+- **Real models.** All four models on the menu were tried with the eval on 2026-12-21; the results are in the comments of `server/menu.mjs`. Small changes to the instructions since then have not been tried again; see [Trying models](#trying-models).
 
 ## License
 

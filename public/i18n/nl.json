@@ -51,6 +51,8 @@
   "why-site-full": "De site is vol en op elke pagina is iemand. Gebruik een pagina die er al is of probeer het later.",
   "why-server-full": "Geen plek voor nog een onderdeel dat de server nodig heeft. Vraag er een zonder server of probeer het later.",
   "why-own-prompts": "Je hebt 10 verzoeken die nog niet klaar zijn. Stuur dit als er een klaar is.",
+  "why-network-busy": "Er komt nu heel veel binnen via de internetverbinding die je deelt. Probeer het over een paar minuten opnieuw.",
+  "why-day-full": "De limiet voor wijzigingen is voor vandaag op: die van jou, van je netwerk of van de hele site. Om 00:00 UTC begint hij opnieuw.",
   "piece-background": "achtergrond",
   "piece-title": "titel",
   "piece-page": "hele pagina",

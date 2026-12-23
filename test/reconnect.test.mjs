@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyFrame } from "../public/shared-hub.js";
-import { menuFor, PROVIDERS } from "../server/cook-model.mjs";
+import { menuFor, PROVIDERS } from "../server/menu.mjs";
 import { wordsFor } from "../server/language.mjs";
 import { openBrowser } from "./fake-dom.mjs";
 

@@ -51,6 +51,8 @@
   "why-site-full": "Site dolu ve her sayfada biri var. Var olan bir sayfayı kullan ya da sonra tekrar dene.",
   "why-server-full": "Sunucu isteyen bir parçaya daha yer yok. Sunucusuz olanını iste ya da sonra tekrar dene.",
   "why-own-prompts": "Henüz bitmemiş 10 isteğin var. Biri bitince bunu gönder.",
+  "why-network-busy": "Paylaştığın internet bağlantısından şu anda çok fazla istek geliyor. Birkaç dakika sonra tekrar dene.",
+  "why-day-full": "Bugünkü değişiklik sınırı doldu: seninki, ağınınki ya da tüm sitenin sınırı. 00:00 UTC’de yeniden başlar.",
   "piece-background": "arka plan",
   "piece-title": "başlık",
   "piece-page": "tüm sayfa",

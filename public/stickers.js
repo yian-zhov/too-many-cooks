@@ -4,7 +4,7 @@ import { moving, pictureOf, still } from "./sticker-film.js";
 
 const REFRESH_MS = 15_000, SPREAD_MS = 5_000; // While the pack is open. Browsers do not all ask at the same moment.
 const CURSOR = 48;
-const REFUSED = { fast: "too-fast", busy: "sticker-busy", full: "full", key: "key-bad" };
+const REFUSED = { fast: "too-fast", "network-busy": "why-network-busy", busy: "sticker-busy", full: "full", key: "key-bad" };
 const KEY_TROUBLE = { "model-key": "key-bad", "model-balance": "key-empty" };
 const OWN_WHYS = new Set(["unreadable", "too-big", "not-allowed", "still"]); // The rest are those of a prompt.
 

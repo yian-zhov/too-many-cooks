@@ -73,7 +73,7 @@ test("a player's key and private id are found nowhere, whatever becomes of the p
   const prompts = Object.keys(failures);
   for (const batch of [prompts.slice(0, 12), prompts.slice(12)]) {
     await until(() => ann.jobs.length === 0, "room for the next dozen");
-    for (const prompt of batch) await ask(BOB, prompt);
+    for (const [i, prompt] of batch.entries()) await ask(i % 3 ? `${BOB}-${i}` : BOB, prompt); // Nobody may send more than ten in a row.
     await until(() => batch.every((prompt) => ann.failed.has(prompt)), "failures");
   }
   assert.deepEqual(Object.fromEntries(ann.failed), failures);
@@ -277,46 +277,33 @@ test("the demo cook answers only when the server was started for it, and then ne
   await server.stop();
 });
 
-test("a key counts the pages of whoever changes browsers, and neither it nor its mark is found anywhere", { timeout: 40_000 }, async (t) => {
-  const steps = [];
+test("no mark is made of a key, and neither an address nor its mark is found anywhere", { timeout: 40_000 }, async (t) => {
   const { baseUrl } = await fakeModel(t, (res, { body }) => {
-    const step = stepOf(body), prompt = promptOf(body);
-    steps.push(step);
-    res.end((step === "plan" ? plan({ target: "cat", ...(prompt.startsWith("to ") && { page: prompt.slice(3) }) }) : delta(`{}\n<b>${prompt}</b>`)) + ending({ prompt_tokens: 1, total_tokens: 2 }));
+    const prompt = promptOf(body);
+    if (prompt === "fail") return res.writeHead(500).end("trouble");
+    res.end((stepOf(body) === "plan" ? plan({ target: "cat" }) : delta(`{}\n<b>${prompt}</b>`)) + ending({ prompt_tokens: 1, total_tokens: 2 }));
   });
   const dir = await mkdtemp(join(tmpdir(), "cooks-")), apart = await mkdtemp(join(tmpdir(), "marks-")), KEY_MARKS = join(apart, "marks");
   t.after(() => Promise.all([dir, apart].map((one) => rm(one, { recursive: true }))));
-  const server = await start(t, dir, { FAKE_MODEL: baseUrl, KEY_MARKS }), bob = watch(t, BOB), replies = [];
-  const ask = async (me, prompt, page, apiKey = KEY) => { const res = await post(me, "/prompt", { prompt, page, ...ORDER, apiKey }), text = await res.text(); replies.push(text); return [res.status, JSON.parse(text).error]; };
-  const history = async () => (await fetch(`${site.base}/history`)).text();
-  const rows = async (n) => { let all = []; for (let i = 0; i < 500 && all.length < n; i++) { all = JSON.parse(await history()); await new Promise((r) => { setTimeout(r, 10); }); } assert.equal(all.length, n); };
+  const server = await start(t, dir, { FAKE_MODEL: baseUrl, KEY_MARKS, TRUST_CLIENT_IP: "1" }), bob = watch(t, BOB), replies = [];
+  const ADDRESSES = ["203.0.113.77", "198.51.100.88"];
+  const send = async (me, path, body, from) => { const res = await post(me, path, body, { "x-client-ip": from }), text = await res.text(); replies.push(text); return [res.status, JSON.parse(text).error]; };
 
-  for (let i = 0; i < 3; i++) { assert.deepEqual(await ask(`${ANN}-${i}`, `page ${i}`, `p${i}`), [202, undefined]); await rows(i + 1); }
-  steps.length = 0;
-  assert.deepEqual(await ask(`${ANN}-new`, "one more", "p3"), [409, "own-pages"]);
-  assert.equal(steps.length, 0, "refused before anything is paid for");
-  assert.deepEqual(await ask(`${ANN}-new`, "to p3", "home"), [202, undefined]);
-  await until(() => bob.failed.has("to p3"), "the plan's page is refused");
-  assert.deepEqual([bob.failed.get("to p3"), steps.join()], ["own-pages", "plan"]);
-
-  // A version can be brought back without a key, and that opens no page either.
-  assert.deepEqual(await ask(`${ANN}-0`, "at home", "home"), [202, undefined]);
-  await rows(4);
-  const back = await post(`${ANN}-0`, "/restore", { rev: 4, page: "p3" });
-  assert.deepEqual([back.status, await back.json()], [409, { error: "own-pages" }]);
-  assert.deepEqual(await ask(BOB, "a guest", "p0", BAD_KEY), [202, undefined]);
-  await rows(5);
-  assert.equal((await post(`${ANN}-0`, "/restore", { rev: 4, page: "p3" })).status, 200, "somebody else has joined in on one");
-
-  const all = await history();
+  assert.deepEqual(await send(ANN, "/prompt", { prompt: "one", page: "home", ...ORDER }, ADDRESSES[0]), [202, undefined]);
+  await until(() => bob.pieces.length === 1, "it is live");
+  assert.deepEqual(await send(ANN, "/restore", { rev: 1, page: "shop" }, ADDRESSES[1]), [200, undefined]);
+  assert.deepEqual(await send(BOB, "/prompt", { prompt: "fail", page: "home", ...ORDER, apiKey: BAD_KEY }, ADDRESSES[1]), [202, undefined]);
+  await until(() => bob.failed.has("fail"), "one that fails");
+  const history = await (await fetch(`${site.base}/history`)).text();
   bob.close();
   await server.stop();
+
   const marks = [...new Set((await readFile(KEY_MARKS, "utf8")).trim().split("\n"))];
-  assert.equal(marks.length, 2, "one for each key");
+  assert.equal(marks.length, 2, "one for each address and none for the two keys");
   const files = await Promise.all((await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")));
-  const places = { broadcasts: bob.raw, history: all, files: files.join(), output: server.out, replies: replies.join() };
+  const places = { broadcasts: bob.raw, history, files: files.join(), output: server.out, replies: replies.join() };
   for (const [place, text] of Object.entries(places)) {
     assert.ok(text.length > 10, place);
-    for (const secret of ["MARKED", ANN, BOB, ...marks]) assert.equal(text.includes(secret), false, `${secret} in ${place}`);
+    for (const secret of ["MARKED", ANN, BOB, ...ADDRESSES, ...marks]) assert.equal(text.includes(secret), false, `${secret} in ${place}`);
   }
 });

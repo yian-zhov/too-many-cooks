@@ -51,6 +51,8 @@
   "why-site-full": "The site is full and there is someone on every page. Use a page that is there, or try again later.",
   "why-server-full": "No room for one more piece that needs the server. Ask for one that does without, or try again later.",
   "why-own-prompts": "You have 10 prompts that are not done yet. Send this one when one of them is.",
+  "why-network-busy": "A lot is coming from the internet connection you share right now. Try again in a few minutes.",
+  "why-day-full": "Today’s limit for changes is used up: yours, your network’s or the whole site’s. It starts again at 00:00 UTC.",
   "piece-background": "background",
   "piece-title": "title",
   "piece-page": "whole page",

@@ -20,6 +20,8 @@ services:
       SHELL_ORIGIN: https://${SHELL_DOMAIN:?set it in .env}
       STAGE_ORIGIN: https://s{n}.${STAGE_DOMAIN:?set it in .env}
       ADMIN_KEY_FILE: /run/secrets/admin_key
+      # Only "caddy" reaches this container, and it says in X-Client-IP who the visitor is. See deploy/common.caddy
+      TRUST_CLIENT_IP: "1"
       # Requests to the model providers go through "egress".
       NODE_USE_ENV_PROXY: "1"
       HTTPS_PROXY: http://egress:3128

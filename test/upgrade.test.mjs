@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { menuFor, PROVIDERS } from "../server/cook-model.mjs";
+import { menuFor, PROVIDERS } from "../server/menu.mjs";
 import { wordsFor } from "../server/language.mjs";
 import { El, openBrowser } from "./fake-dom.mjs";
 import { createSite } from "./site.mjs";

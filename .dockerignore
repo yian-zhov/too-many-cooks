@@ -4,6 +4,7 @@
 !package-lock.json
 !server
 !public
+!tools/key-cook.mjs
 !deploy/Caddyfile
 !deploy/*.caddy
 **/.DS_Store

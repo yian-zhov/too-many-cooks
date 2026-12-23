@@ -50,6 +50,8 @@
   "why-site-full": "Trang web đã đầy và trang nào cũng có người. Hãy dùng trang đã có, hoặc thử lại sau.",
   "why-server-full": "Hết chỗ cho thêm một món cần máy chủ. Hãy yêu cầu món không cần máy chủ, hoặc thử lại sau.",
   "why-own-prompts": "Bạn có 10 yêu cầu chưa xong. Hãy gửi yêu cầu này khi một trong số đó xong.",
+  "why-network-busy": "Hiện có quá nhiều yêu cầu từ kết nối internet mà bạn dùng chung. Hãy thử lại sau vài phút.",
+  "why-day-full": "Đã hết giới hạn thay đổi của hôm nay: của bạn, của mạng bạn dùng hoặc của cả trang. Sẽ tính lại từ 00:00 UTC.",
   "piece-background": "nền",
   "piece-title": "tiêu đề",
   "piece-page": "cả trang",

@@ -1,7 +1,7 @@
 // The first step of the eval: it goes through the real kitchen and cook, counts every call and stops at the cap and the clock.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PROVIDERS } from "../server/cook-model.mjs";
+import { PROVIDERS } from "../server/menu.mjs";
 import { ratesFor, costOf } from "../server/prices.mjs";
 import { CASES, matches } from "../tools/eval-cases.mjs";
 import { parseKeys, pickModels, runEval } from "../tools/eval-run.mjs";

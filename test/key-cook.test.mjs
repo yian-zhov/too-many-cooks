@@ -1,14 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
-import { checkKey, createKeyCook, MAX_OUTPUT_TOKENS, MAX_PLAN_TOKENS, MAX_THINKING_OUTPUT_TOKENS, menuFor, ModelError, PROVIDERS } from "../server/cook-model.mjs";
+import { ModelError } from "../public/provider-stream.js";
 import { brokenScript } from "../server/check-code.mjs";
 import { createSandbox } from "../server/sandbox/index.mjs";
 import { triageMessages, writeMessages } from "../server/context.mjs";
 import { SYSTEM } from "../server/instructions.mjs";
+import { menuFor, PROVIDERS } from "../server/menu.mjs";
 import { createAnswerReader } from "../server/patch.mjs";
 import { costOf, ratesFor } from "../server/prices.mjs";
+import { MAX_OUTPUT_TOKENS, MAX_PLAN_TOKENS, MAX_THINKING_OUTPUT_TOKENS } from "../server/questions.mjs";
 import { readTriage, TRIAGE_RULES } from "../server/triage.mjs";
+import { checkKey, createKeyCook } from "../tools/key-cook.mjs";
 import { delta, ending, fakeModel, routeTo } from "./fake-model.mjs";
 
 const KEY = "sk-secret-0123456789";

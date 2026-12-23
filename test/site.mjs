@@ -24,7 +24,7 @@ export function createSite() {
     return run;
   }
 
-  const post = (me, path, body) => fetch(`${base}${path}?me=${me}`, { method: "POST", headers: { origin: base }, body: JSON.stringify(body) });
+  const post = (me, path, body, headers = {}) => fetch(`${base}${path}?me=${me}`, { method: "POST", headers: { origin: base, ...headers }, body: JSON.stringify(body) });
 
   function watch(t, me, page = "home") {
     const stop = new AbortController();

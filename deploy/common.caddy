@@ -3,11 +3,22 @@
 # Limits for each address. An IPv6 visitor owns a whole /64, so that counts as one address.
 (limits) {
 	rate_limit {
-		# Whatever makes a model work, checks a key or reports something.
+		# Whatever makes a model work. The server has finer limits of its own for prompts and stickers.
 		zone costly {
 			match {
 				method POST
-				path /prompt /sticker /translate /key /report
+				path /prompt /sticker /translate
+			}
+			key {client_ip}
+			ipv6_prefix 64
+			window 1m
+			events 120
+		}
+		# Checking a key and reporting something. For these the server has a limit for everyone together, which no address may use up.
+		zone shared {
+			match {
+				method POST
+				path /key /report
 			}
 			key {client_ip}
 			ipv6_prefix 64
@@ -48,14 +59,21 @@
 	}
 }
 
+# The server, which has limits for each address too. It is told where a visitor comes from, and whatever the visitor sent under that name
+# is thrown away. See TRUST_CLIENT_IP in compose.yaml.
+(app) {
+	# No "flush_interval -1": Caddy passes on the event stream at once anyway, and with it Caddy would go on
+	# reading for visitors who have left, so the server would count them as still here.
+	reverse_proxy app:4747 {
+		header_up X-Client-IP {client_ip}
+	}
+}
+
 # The page itself.
 (page) {
 	import limits
 	header Strict-Transport-Security "max-age=31536000"
-
-	# No "flush_interval -1": Caddy passes on the event stream at once anyway, and with it Caddy would go on
-	# reading for visitors who have left, so the server would count them as still here.
-	reverse_proxy app:4747
+	import app
 }
 
 # The stage, where the crowd's code runs. Nothing else is served there.
@@ -63,7 +81,7 @@
 	import limits
 	@stage path /stage /trial
 	handle @stage {
-		reverse_proxy app:4747
+		import app
 	}
 	handle {
 		respond 404

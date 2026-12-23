@@ -3,9 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { TABLES } from "../server/language.mjs";
-import { createKeyMark } from "../server/identity.mjs";
 import { createKitchen } from "../server/kitchen.mjs";
-import { MOST_OPENED, MOST_OWN, OPENED_MS, REFUSALS } from "../server/pages.mjs";
+import { countOf, MOST_AROUND, MOST_OPENED, MOST_OPENED_AROUND, MOST_OWN, OPENED_MS, REFUSALS } from "../server/pages.mjs";
 import { createWorld, MAX_SERVED, MAX_TOTAL } from "../server/world.mjs";
 import { planText } from "./fake-model.mjs";
 
@@ -13,7 +12,7 @@ let n = 0;
 const put = (author, page, target = "thing", more) => ({ action: "put", page, target, box: [0, 0, 9, 9], html: "x", author, prompt: "p", jobId: `j${++n}`, ...more });
 function setup({ here = new Set(), history } = {}) {
   const clock = { t: 1000 }, world = createWorld({ now: () => clock.t, history, isHere: (page) => here.has(page) });
-  const why = (author, page, key = null, underWay = []) => world.refusal({ author, key }, page, underWay);
+  const why = (author, page, address = null, underWay = []) => world.refusal({ author, address }, page, underWay);
   return { clock, here, world, why, land: (...of) => world.land(put(...of)) };
 }
 const pagesOf = (world) => [...new Set(Object.values(world.pieces).map((p) => p.page))];
@@ -45,54 +44,78 @@ test("taking something away is a change too, and a page that is empty is forgott
   assert.equal(why("ann", "one-more"), null, "an empty page takes up no room");
 });
 
-test("whoever changes browsers but not the key is the same person, on both sides of the rule", () => {
+test("people at one address are never taken for one person when they open pages of their own", () => {
   const { land, why, world } = setup();
-  for (let i = 0; i < MOST_OWN; i++) land(`browser-${i}`, `p${i}`, "thing", { key: "K1" });
-  assert.equal(why("browser-9", "one-more", "K1"), "own-pages");
-  assert.equal(why("browser-9", "one-more", "K2"), null);
-  assert.equal(why("browser-0", "one-more", "K2"), null, "one page is hers by her browser");
-  land("browser-9", "p0", "hat", { key: "K1" });
-  assert.equal(why("browser-8", "one-more", "K1"), "own-pages", "their own second browser does not make it everyone's");
-  land("bob", "p0", "hat", { key: "K2" });
-  assert.equal(why("browser-8", "one-more", "K1"), null);
-  assert.equal(JSON.stringify(world.events).includes("K1"), false, "a mark never gets into the log");
-  assert.equal(JSON.stringify([world.duels, world.pieces]).includes("K1"), false);
+  for (let i = 0; i < MOST_OWN; i++) land(`browser-${i}`, `p${i}`, "thing", { address: "A1" });
+  assert.equal(why("browser-9", "one-more", "A1"), null);
+  assert.equal(why("browser-0", "one-more", "A1"), null, "one page is hers");
+  land("browser-9", "p0", "hat", { address: "A1" });
+  for (let i = 0; i < MOST_OWN; i++) land("ann", `q${i}`, "thing", { address: "A1" });
+  assert.equal(why("ann", "one-more", "A1"), "own-pages");
+  assert.equal(why("ann", "one-more", "A2"), "own-pages", "she stays who she is wherever she goes");
+  land("bob", "q0", "hat", { address: "A1" });
+  assert.equal(why("ann", "one-more", "A1"), null, "somebody beside her is somebody else");
+  assert.equal(/"A[12]"|address/.test(JSON.stringify([world.events, world.duels, world.pieces])), false, "an address never gets into the log or to anybody");
 });
 
-test("a restart forgets the keys and keeps the browsers", () => {
+test("a restart forgets the addresses and keeps the browsers", () => {
   const first = setup();
-  for (let i = 0; i < MOST_OWN; i++) first.land("ann", `p${i}`, "thing", { key: "K1" });
+  for (let i = 0; i < MOST_OWN; i++) first.land("ann", `p${i}`, "thing", { address: "A1" });
+  for (let i = MOST_OWN; i < MOST_OPENED_AROUND; i++) first.land(`b${i}`, `p${i}`, "thing", { address: "A1" });
+  assert.equal(first.why("new", "one-more", "A1"), "network-busy");
   const { why } = setup({ history: JSON.parse(JSON.stringify(first.world.events)) });
-  assert.equal(why("ann", "one-more", "K1"), "own-pages");
-  assert.equal(why("bob", "one-more", "K1"), null);
+  assert.equal(why("ann", "one-more", "A1"), "own-pages");
+  assert.equal(why("new", "one-more", "A1"), null);
 });
 
-test("without a key, as in the demo, only the browser counts, and nobody is taken for somebody else", () => {
+test("where no address is known only the browser counts, and nobody is taken for somebody else", () => {
   const { land, why } = setup();
-  for (let i = 0; i < 20; i++) land(`a${i}`, `p${i}`);
+  for (let i = 0; i < MOST_OPENED_AROUND + 5; i++) land(`a${i}`, `p${i}`);
   assert.equal(why("new", "one-more"), null);
 });
 
-test("pages can only be opened so fast, by browser and by key, and changing pages is not counted", () => {
+test("pages can only be opened so fast, by browser and by address, and changing pages is not counted", () => {
   const { land, why, clock } = setup();
-  for (let i = 0; i < MOST_OPENED; i++) { land("ann", `p${i}`, "thing", { key: "K1" }); land("bob", `p${i}`, "hat", { key: "K2" }); }
-  for (let i = 0; i < 50; i++) land("ann", "p0", "thing", { key: "K1" });
-  assert.equal(why("ann", "more"), "pages-fast");
-  assert.equal(why("other", "more", "K1"), "pages-fast");
-  assert.equal(why("bob", "more", "K2"), null, "he has opened none");
-  assert.equal(why("ann", "p3"), null);
+  for (let i = 0; i < MOST_OPENED; i++) { land("ann", `p${i}`, "thing", { address: "A1" }); land("bob", `p${i}`, "hat", { address: "A1" }); }
+  for (let i = 0; i < 50; i++) land("ann", "p0", "thing", { address: "A1" });
+  assert.equal(why("ann", "more", "A1"), "pages-fast");
+  assert.equal(why("ann", "more", "A2"), "pages-fast");
+  assert.equal(why("bob", "more", "A1"), null, "he has opened none");
+  assert.equal(why("ann", "p3", "A1"), null);
+  for (let i = MOST_OPENED; i < MOST_OPENED_AROUND; i++) { assert.equal(why(`new-${i}`, `p${i}`, "A1"), null); land(`new-${i}`, `p${i}`, "thing", { address: "A1" }); }
+  assert.equal(why("yet-another", "more", "A1"), "network-busy", "a new browser does not help");
+  assert.equal(why("yet-another", "p3", "A1"), null, "a page that is there can always be changed");
+  assert.equal(why("yet-another", "more", "A2"), null);
   clock.t += OPENED_MS;
-  assert.equal(why("ann", "more"), null);
+  assert.deepEqual([why("ann", "more", "A1"), why("yet-another", "more", "A1")], [null, null]);
+});
+
+test("a school class behind one address may each open a page at the same time", () => {
+  const { land, why } = setup();
+  for (let i = 0; i < 40; i++) { assert.equal(why(`pupil-${i}`, `p${i}`, "A1"), null, `pupil ${i}`); land(`pupil-${i}`, `p${i}`, "thing", { address: "A1" }); }
+});
+
+test("bringing a page back counts where it is asked for, not where the version was made", () => {
+  const { land, world, why } = setup();
+  land("ann", "home", "cat", { address: "A1" });
+  for (let i = 1; i < MOST_OPENED_AROUND; i++) land(`b${i}`, `p${i}`, "thing", { address: "A2" });
+  assert.equal(world.restore("ann", 1, "shop", undefined, "A2"), "ok");
+  assert.equal(why("new", "more", "A2"), "network-busy");
+  assert.equal(why("new", "more", "A1"), null);
 });
 
 test("what is still being cooked counts like a page that is there", () => {
   const { why } = setup();
-  const coming = (author, key, ...pages) => pages.map((page) => ({ author, key, page }));
+  const coming = (author, address, ...pages) => pages.map((page) => ({ author, address, page }));
   assert.equal(why("ann", "d", null, coming("ann", null, "a", "b", "c")), "own-pages");
   assert.equal(why("ann", "c", null, coming("ann", null, "a", "b", "c", "c")), null, "a second prompt for a page that is on its way");
   assert.equal(why("ann", "d", null, coming("ann", null, "a", "b", "home", "home")), null);
   assert.equal(why("ann", "d", null, coming("bob", null, "a", "b", "c")), null);
-  assert.equal(why("ann", "d", "K1", coming("bob", "K1", "a", "b", "c")), "own-pages");
+  assert.equal(why("ann", "d", "A1", coming("bob", "A1", "a", "b", "c")), null, "somebody else at her address");
+  const crowd = Array.from({ length: MOST_OPENED_AROUND }, (_, i) => ({ author: `b${i}`, address: "A1", page: `p${i}` }));
+  assert.equal(why("ann", "d", "A1", crowd), "network-busy");
+  assert.equal(why("ann", "p0", "A1", crowd), null, "one of them is on its way already");
+  assert.equal(why("ann", "d", "A2", crowd), null);
 });
 
 const names = (word, count) => Array.from({ length: count }, (_, i) => `${word}${i}`);
@@ -166,11 +189,11 @@ test("server code follows the same rule: home and pages with people keep theirs"
 
 test("bringing a version back to a page that is not there opens it, by the same rules", () => {
   const { land, world } = setup();
-  land("ann", "home", "cat", { key: "K1" });
+  land("ann", "home", "cat", { address: "A1" });
   const asked = [];
-  const restore = (to, no) => world.restore("ann", 1, to, (person, page) => { asked.push([person, page]); return no; });
+  const restore = (to, no) => world.restore("ann", 1, to, (person, page) => { asked.push([person, page]); return no; }, "A2");
   assert.equal(restore("shop", "own-pages"), "own-pages");
-  assert.deepEqual(asked, [[{ author: "ann", key: "K1" }, "shop"]]);
+  assert.deepEqual(asked, [[{ author: "ann", address: "A2" }, "shop"]]);
   assert.equal(world.pieces["shop/cat"], undefined);
   assert.equal(restore("shop", null), "ok");
 });
@@ -193,7 +216,7 @@ function kitchen(burners = 9) {
     async* write() { steps.push("write"); yield `{}\n${fields?.html ?? `x${++n}`}`; },
   });
   const done = (id) => until(() => { const j = k.jobs.find((one) => one.id === id); return ["live", "failed", "gone"].includes(j.stage); });
-  const ask = async (author, page, fields, key = null) => { const id = k.submit("p", author, cook(fields), page, null, key); await done(id); return k.jobs.find((j) => j.id === id); };
+  const ask = async (author, page, fields) => { const id = k.submit("p", author, cook(fields), page); await done(id); return k.jobs.find((j) => j.id === id); };
   return { world, k, steps, ask, cook };
 }
 
@@ -206,19 +229,18 @@ test("a plan that names a page too many is refused before the call that writes, 
   assert.equal(pagesOf(world).includes("one-more"), false);
   assert.equal((await ask("ann", "home", { page: "p1" })).stage, "live");
   assert.equal((await ask("ann", "home", { page: "nowhere", action: "remove" })).stage, "gone", "that opens nothing");
-  assert.equal(k.refusal({ author: "ann", key: null }, "one-more"), "own-pages");
+  assert.equal(k.refusal({ author: "ann", address: null }, "one-more"), "own-pages");
 });
 
-test("prompts sent at once cannot slip past, not even from several browsers with one key, and one that fails gives its place back", async () => {
+test("prompts sent at once cannot slip past, and one that fails gives its place back", async () => {
   const { world, k, cook } = kitchen();
-  const mark = createKeyMark()("sk-secret");
-  for (let i = 0; i < 8; i++) k.submit("p", `browser-${i}`, cook({ page: `p${i}` }), "home", null, mark);
+  for (let i = 0; i < 8; i++) k.submit("p", "ann", cook({ page: `p${i}` }), "home", null, `MARK-${i}`);
   await until(() => k.jobs.every((j) => ["live", "failed"].includes(j.stage)));
   assert.equal(pagesOf(world).length, MOST_OWN);
-  assert.equal(JSON.stringify([k.jobs, world.events]).includes(mark), false, "nobody is ever shown the mark");
+  assert.equal(JSON.stringify([k.jobs, world.events]).includes("MARK"), false, "nobody is ever shown where a prompt came from");
   const other = kitchen();
   for (let i = 0; i < 9; i++) assert.equal((await other.ask("ann", `p${i}`, { html: "<script>let a; let a;</script>" })).why, "code");
-  assert.equal(other.k.refusal({ author: "ann", key: null }, "p9"), null);
+  assert.equal(other.k.refusal({ author: "ann", address: null }, "p9"), null);
 });
 
 test("a prompt that may open its page when it is sent, and no longer when its turn comes, fails for that reason, and the line goes on", async (t) => {
@@ -228,7 +250,7 @@ test("a prompt that may open its page when it is sent, and no longer when its tu
   t.after(() => process.off("unhandledRejection", note));
   for (let i = 1; i < MOST_OWN; i++) world.land(put("ann", `p${i}`));
   k.submit("first", "bob", { triage: async () => { await gate.promise; return planText({ target: "hat" }); }, async* write() { yield "{}\nx"; } });
-  assert.equal(k.refusal({ author: "ann", key: null }, "one-more"), null);
+  assert.equal(k.refusal({ author: "ann", address: null }, "one-more"), null);
   k.submit("late", "ann", cook(), "one-more");
   k.submit("next", "cat", cook());
   world.land(put("ann", "p0"));
@@ -249,12 +271,22 @@ test("an answer with server code that has no room says so, and nobody's piece go
   assert.equal(Object.keys(world.pieces).length, MAX_SERVED);
 });
 
-test("a key's mark says nothing about it and is another one after a restart", () => {
-  const [a, b] = [createKeyMark(), createKeyMark()];
-  assert.equal(a("sk-1"), a("sk-1"));
-  assert.notEqual(a("sk-1"), a("sk-2"));
-  assert.notEqual(a("sk-1"), b("sk-1"));
-  assert.equal(a("sk-1").includes("sk-1"), false);
+test("a full site takes from one address as from one person, however many browsers it has", () => {
+  const { land, world, clock } = setup();
+  const step = (...of) => { clock.t++; land(...of); };
+  step("ann", "home");
+  step("ann", "friends", "thing", { address: "A1" }); step("bob", "friends", "hat", { address: "A2" });
+  step("eve-1", "farm", "thing", { address: "A3" }); step("eve-2", "farm", "hat", { address: "A3" }); step("eve-3", "farm", "coat", { address: "A3" });
+  for (let i = 0; Object.keys(world.pieces).length < MAX_TOTAL; i++) step("cat", `z${i}`);
+  for (let i = 0; i < 3; i++) step("dan", `n${i}`);
+  assert.deepEqual([pagesOf(world).includes("farm"), pagesOf(world).includes("friends")], [false, true]);
+});
+
+test("counts what one browser, one address and everyone have in a list", () => {
+  const list = [["ann", "A1"], ["ann", "A2"], ["bob", "A1"], ["cat", null]].map(([author, address]) => ({ author, address }));
+  assert.deepEqual(countOf(list, { author: "ann", address: "A1" }), { author: 2, address: 2, site: 4 });
+  assert.deepEqual(countOf(list, { author: "dan", address: null }), { author: 0, address: 0, site: 4 }, "unknown is no address");
+  assert.ok(MOST_AROUND > 40, "a school class may each have one under way");
 });
 
 test("every refusal has words, and the number in them is the real one", () => {

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
-import { menuFor, PROVIDERS } from "../server/cook-model.mjs";
+import { menuFor, PROVIDERS } from "../server/menu.mjs";
 import { wordsFor } from "../server/language.mjs";
 import { El, openBrowser } from "./fake-dom.mjs";
 
@@ -142,6 +142,13 @@ test("a prompt the server refuses is given back with the reason", async () => {
   await type("prompt", "one too many");
   assert.equal($("prompt").value, "one too many");
   assert.ok($("burnt").textContent.includes(t("why-own-prompts")));
+  for (const [error, word] of [["fast", "too-fast"], ["network-busy", "why-network-busy"], ["day-full", "why-day-full"]]) {
+    $("prompt").value = "";
+    promptAnswer = () => say({ error }, 429);
+    await type("prompt", "not now");
+    assert.equal($("prompt").value, "not now");
+    assert.ok($("burnt").textContent.includes(t(word)), word);
+  }
   promptAnswer = () => say({ error: "key" }, 400);
   await type("prompt", "odd key");
   assert.equal($("panel").open, true);

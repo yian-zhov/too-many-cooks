@@ -2,6 +2,7 @@
 // Pieces are kept by id, which is "page/name". Whoever comes last changes a piece, at once. Only wiping a whole page is put to the room, in what the code calls a duel.
 import { idOf } from "../public/place.js";
 import { applyBad, isBad, NOTHING_BAD, runOf } from "./blame.mjs";
+import { createDaily, dayOf } from "./daily.mjs";
 import { mergeBox } from "./merge.mjs";
 import { followPages, NO_PAGES, oldestOf, refusalOf, spareFor, thingsIn } from "./pages.mjs";
 import { LIMITS } from "./sandbox/limits.mjs";
@@ -59,16 +60,17 @@ export function withRuns(events) {
 }
 
 // `isHere(page)` says whether somebody has that page open.
-export function createWorld({ now = Date.now, history = [], onEvent = () => {}, isHere = () => false } = {}) {
+export function createWorld({ now = Date.now, history = [], onEvent = () => {}, isHere = () => false, daily = createDaily({ now }) } = {}) {
   let events = withRuns(history);
   let pieces = {}, places = NO_PAGES;
-  const marks = new Map(); // job id -> the mark of the key that paid for it. In memory only: it never becomes part of an event.
-  const keyOf = (jobId) => marks.get(jobId) ?? null;
-  const follow = (e) => {
+  // `address` is the mark of where a change was asked for, if it is known. It goes along beside the event and never becomes part of it.
+  const follow = (e, address = null) => {
     pieces = applyEvent(pieces, e);
-    places = followPages(places, e, pieces, keyOf);
+    places = followPages(places, e, pieces, address);
   };
-  events.forEach(follow);
+  for (const e of events) follow(e);
+  const lastDay = dayOf(events.at(-1)?.at);
+  for (const e of events) if (dayOf(e.at) === lastDay) daily.add(e, null);
   let down = downIn(events); // the job ids the keeper has taken down
   let duels = {}; // page -> the vote on wiping it
 
@@ -101,19 +103,20 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
     fitSite(piece, isAny, MAX_TOTAL, !before);
   }
 
-  const commit = (e) => {
+  const commit = (e, address = null) => {
     const full = { ...e, rev: rev() + 1, at: now() }, before = pieces[idOfEvent(full)];
     if (full.piece) full.piece = { ...full.piece, run: runOf(full.piece, before), rev: full.rev, at: full.at };
     events = [...events, full];
-    follow(full);
+    follow(full, address);
+    daily.add(full, address);
     down = applyDown(down, full);
     onEvent(full);
     if (full.piece) fit(full.piece, before);
   };
 
-  // Why this person may not open that page, or null; see refusalOf.
+  // Why this person may not change that page, which may mean to open it, or null; see daily.mjs and refusalOf.
   const hasRoom = (page) => listOf(isAny).length < MAX_TOTAL || Boolean(spare(page, isAny));
-  const refusal = (person, page, underWay = []) => refusalOf(places, person, page, { underWay, now: now(), hasRoom: () => hasRoom(page) });
+  const refusal = (person, page, underWay = []) => (daily.isUsedUp(person) ? "day-full" : refusalOf(places, person, page, { underWay, now: now(), hasRoom: () => hasRoom(page) }));
 
   // Whether server code can run there without taking the place of a piece on home or on a page with people.
   function hasRoomForCode(page) {
@@ -125,25 +128,25 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
 
   // Puts pieces of a page at `boxes`, as one event. Only what is there and really moves is in it. `was` says where they lay and `under` which
   // move had put them there, if one had. Returns false if there is nothing to do.
-  function place(page, boxes, more) {
+  function place(page, boxes, more, address) {
     const { placed } = more, live = (name) => pieces[idOf(page, name)];
     const names = Object.keys(boxes).filter((name) => live(name) && (!isSameBox(live(name).box, boxes[name]) || (placed && placed[name] !== live(name).placed)));
     if (!names.length) return false;
     const each = (value) => Object.fromEntries(names.map((name) => [name, value(name)]).filter(([, v]) => v !== undefined));
     const under = each((name) => live(name).placed);
-    commit({ t: "move", page, boxes: each((name) => boxes[name]), was: each((name) => live(name).box), ...(Object.keys(under).length && { under }), ...more, ...(placed && { placed: each((name) => placed[name]) }) });
+    commit({ t: "move", page, boxes: each((name) => boxes[name]), was: each((name) => live(name).box), ...(Object.keys(under).length && { under }), ...more, ...(placed && { placed: each((name) => placed[name]) }) }, address);
     return true;
   }
 
   // Puts pieces back to where they lay before the move that holds each of them now. Where a move had put them that is down by now, they go
   // to where they lay before that one. So the earlier move is in effect again, as if the later one had never been.
-  function unplace(page, names, more) {
+  function unplace(page, names, more, address) {
     const before = names.map((name) => {
       let e = events[pieces[idOf(page, name)].placed - 1];
       while (e.under?.[name] && down.has(events[e.under[name] - 1].jobId)) e = events[e.under[name] - 1];
       return [name, e.was[name], e.under?.[name]];
     });
-    return place(page, Object.fromEntries(before.map(([name, box]) => [name, box])), { ...more, placed: Object.fromEntries(before.map(([name,, placed]) => [name, placed])) });
+    return place(page, Object.fromEntries(before.map(([name, box]) => [name, box])), { ...more, placed: Object.fromEntries(before.map(([name,, placed]) => [name, placed])) }, address);
   }
 
   // Where that piece lies, or where it lay last, or undefined if nothing has ever been there.
@@ -154,31 +157,30 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
     return last && boxIn(last);
   }
 
-  const write = ({ action, target: name, page, box, html, code, notes, author, prompt, jobId, run, base, mixed }, extra = {}) => {
-    if (action === "wipe") commit({ t: "wipe", page, jobId, author, prompt, ...extra });
-    else if (action === "remove") commit({ t: "remove", page, name, jobId, author, prompt, ...extra });
-    else commit({ t: "put", piece: { page, name, box, html, code, notes, author, prompt, jobId, run }, ...(base !== undefined && { base }), ...(mixed && { mixed }), ...extra });
+  const write = ({ action, target: name, page, box, html, code, notes, author, prompt, jobId, run, base, mixed }, extra, address) => {
+    if (action === "wipe") commit({ t: "wipe", page, jobId, author, prompt, ...extra }, address);
+    else if (action === "remove") commit({ t: "remove", page, name, jobId, author, prompt, ...extra }, address);
+    else commit({ t: "put", piece: { page, name, box, html, code, notes, author, prompt, jobId, run }, ...(base !== undefined && { base }), ...(mixed && { mixed }), ...extra }, address);
   };
 
   // For a move, `boxes` says where which pieces shall lie and `seen` where they lay when the model was shown them. What it left alone stays as it is by now.
   // For a put, `base` is the rev of the version the model was shown, null if there was none, and `mixed` says what came in between:
   // { with: the jobs whose changes stayed, over: the job of each change that was covered, once for each place }.
-  // Without `mixed` the new version replaces whatever is there. `key` is the mark of the key that paid for it.
-  function land({ key, ...patch }) {
+  // Without `mixed` the new version replaces whatever is there. `address` is the mark of where it was asked for.
+  function land({ address, ...patch }) {
     const { action, page, target, prompt, jobId } = patch;
-    if (key) marks.set(jobId, key);
     if (action === "move") {
       const boxes = Object.entries(patch.boxes).filter(([name]) => pieces[idOf(page, name)]).map(([name, box]) => [name, mergeBox(patch.seen[name], pieces[idOf(page, name)].box, box)]);
-      return { result: place(page, Object.fromEntries(boxes), { author: patch.author, prompt, jobId }) ? "live" : "gone" };
+      return { result: place(page, Object.fromEntries(boxes), { author: patch.author, prompt, jobId }, address) ? "live" : "gone" };
     }
     if (action === "remove" && !pieces[idOf(page, target)]) return { result: "gone" };
     if (action === "wipe" && on(page).length) {
       // Whoever asks for it while the vote is on shares its outcome.
-      const vote = duels[page] ?? { page, until: now() + DUEL_MS, votes: {}, prompt, patch, jobs: [] };
+      const vote = duels[page] ?? { page, until: now() + DUEL_MS, votes: {}, prompt, patch, address, jobs: [] };
       duels = { ...duels, [page]: { ...vote, jobs: [...vote.jobs, jobId] } };
       return { result: "duel" };
     }
-    write(patch);
+    write(patch, {}, address);
     return { result: "live" };
   }
 
@@ -198,45 +200,47 @@ export function createWorld({ now = Date.now, history = [], onEvent = () => {}, 
   // Settles finished votes: a is to keep the page, b to wipe it. A tie wipes it: the site prefers change.
   function tick() {
     const settled = [];
-    for (const { page, until, votes, patch, jobs } of Object.values(duels)) {
+    for (const { page, until, votes, patch, address, jobs } of Object.values(duels)) {
       if (now() < until) continue;
       duels = Object.fromEntries(Object.entries(duels).filter(([k]) => k !== page));
       const { a, b } = tally({ votes }), won = b >= a;
       const { prompt, author, jobId } = patch;
       const duel = { votes: { a, b }, won: won ? "b" : "a" };
-      if (won) write(patch, { duel });
-      else commit({ t: "held", page, prompt, author, jobId, duel });
+      if (won) write(patch, { duel }, address);
+      else commit({ t: "held", page, prompt, author, jobId, duel }, address);
       settled.push(...jobs.map((id) => ({ jobId: id, result: won ? "live" : "lost" })));
     }
     return settled;
   }
 
   // The mover puts the own layout back. Anyone whose piece it moved takes the whole move back, as far as nothing has moved since.
-  function restoreMove(author, e, to) {
-    const { rev, page, boxes } = e, wasTheirs = (name) => events.findLast((one) => one.rev < rev && one.t === "put" && idOfEvent(one) === idOf(page, name)).piece.author === author;
+  function restoreMove(author, e, to, address) {
+    const { rev, page, boxes } = e, isOver = daily.isUsedUp({ author, address }), wasTheirs = (name) => events.findLast((one) => one.rev < rev && one.t === "put" && idOfEvent(one) === idOf(page, name)).piece.author === author;
     if (e.why || e.undo || (to && to !== page)) return "rev";
     if (e.author === author) {
       if (down.has(e.jobId)) return "down";
-      return place(page, boxes, { author, prompt: e.prompt, jobId: e.jobId, back: true }) ? "ok" : "live";
+      if (isOver) return "day-full";
+      return place(page, boxes, { author, prompt: e.prompt, jobId: e.jobId, back: true }, address) ? "ok" : "live";
     }
     if (!Object.keys(boxes).some(wasTheirs)) return "author";
-    return unplace(page, Object.keys(boxes).filter((name) => pieces[idOf(page, name)]?.placed === rev), { author, undo: rev }) ? "ok" : "live";
+    if (isOver) return "day-full";
+    return unplace(page, Object.keys(boxes).filter((name) => pieces[idOf(page, name)]?.placed === rev), { author, undo: rev }, address) ? "ok" : "live";
   }
 
   // Puts an author's own version back, or on `to`: its code, not its place, as others may have arranged the page since. It keeps its job id:
   // code that hangs is one culprit everywhere. A move has rules of its own, see above.
-  // Returns "ok", or why not. `refuse(person, page)` has the last word: this may open a page.
-  function restore(author, rev, to, refuse = () => null) {
+  // Returns "ok", or why not. `refuse(person, page)` has the last word: this may open a page. `address` is the mark of where it is asked for.
+  function restore(author, rev, to, refuse = () => null, address = null) {
     const { t, piece } = events[rev - 1] ?? {};
-    if (t === "move") return restoreMove(author, events[rev - 1], to);
+    if (t === "move") return restoreMove(author, events[rev - 1], to, address);
     if (t !== "put") return "rev";
     if (piece.author !== author) return "author";
     if (isBad(broken(), piece) || down.has(piece.jobId)) return "down";
     const page = to ?? piece.page;
     if (pieces[idOf(page, piece.name)]?.jobId === piece.jobId) return "live";
-    const no = refuse({ author, key: keyOf(piece.jobId) }, page) ?? (piece.code && !hasRoomForCode(page) ? "server-full" : null);
+    const no = refuse({ author, address }, page) ?? (piece.code && !hasRoomForCode(page) ? "server-full" : null);
     if (no) return no;
-    write({ ...piece, action: "put", target: piece.name, page, box: lastBox(idOf(page, piece.name)) ?? piece.box }, { back: true });
+    write({ ...piece, action: "put", target: piece.name, page, box: lastBox(idOf(page, piece.name)) ?? piece.box }, { back: true }, address);
     return "ok";
   }
 

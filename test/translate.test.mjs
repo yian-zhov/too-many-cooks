@@ -1,7 +1,7 @@
 // One prompt from the list, put into a viewer's language by the viewer's own model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createKeyCook } from "../server/cook-model.mjs";
+import { createKeyCook } from "../tools/key-cook.mjs";
 import { createHistory } from "../server/history.mjs";
 import { TABLES } from "../server/language.mjs";
 import { createTranslator } from "../server/translate.mjs";

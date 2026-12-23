@@ -203,7 +203,7 @@ test("the list of changes has one line for a move, without boxes of others or pr
   assert.deepEqual(s.history.rows.slice(3), [
     { rev: 4, t: "move", page: "home", name: "cat", box: B, prompt: "move m1", job: "m1", at: 4, n: 1 },
     { rev: 5, t: "move", page: "home", name: "*", box: FULL, prompt: "move m2", job: "m2", at: 5, n: 3, big: true },
-    { rev: 6, t: "move", page: "home", name: "*", box: FULL, at: 6, n: 3, undo: 5 }]);
+    { rev: 6, t: "move", page: "home", name: "*", box: FULL, at: 7, n: 3, undo: 5 }]); // This clock moves whenever it is asked, and whoever takes back is asked about their day first.
 });
 
 test("any moment of the past has its own layout, and what was only moved is sent without its text", () => {
@@ -264,9 +264,9 @@ test("what somebody moved is among their works, and live as long as a piece lies
 test("who moves things on a page has joined in on it, and a page has only so many of one maker", () => {
   const s = setup({ now: () => 0 });
   for (const page of ["one", "two", "three"]) s.put("ann", "cat", { page });
-  assert.equal(s.world.refusal({ author: "ann", key: null }, "four"), "own-pages");
+  assert.equal(s.world.refusal({ author: "ann", address: null }, "four"), "own-pages");
   s.move("bob", "m1", { cat: B }, { page: "one" });
-  assert.equal(s.world.refusal({ author: "ann", key: null }, "four"), null);
+  assert.equal(s.world.refusal({ author: "ann", address: null }, "four"), null);
 });
 
 test("a change that began before a move does not put the piece back, and still sets what it changed itself", async () => {

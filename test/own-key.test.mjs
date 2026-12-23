@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { saysKey, SHAPED, withoutKeys } from "../public/key-shape.js";
 import { createWatch } from "../public/own-key.js";
-import { PROVIDERS } from "../server/cook-model.mjs";
+import { PROVIDERS } from "../server/menu.mjs";
 import { createShared } from "../server/shared.mjs";
 import { quoted } from "../server/runner.mjs";
 

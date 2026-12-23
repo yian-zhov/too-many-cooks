@@ -16,3 +16,6 @@ export function ratesFor({ price, peakPrice, nextPrice }, date) {
 export function costOf({ inputTokens, cachedTokens, outputTokens }, rates) {
   return ((inputTokens - cachedTokens) * rates.input + cachedTokens * rates.cached + outputTokens * rates.output) / 1e6;
 }
+
+// The tokens of one call with their price, by the rates of a model on the menu.
+export const priced = (usage, choice, date) => ({ ...usage, usd: costOf(usage, ratesFor(choice, date)) });

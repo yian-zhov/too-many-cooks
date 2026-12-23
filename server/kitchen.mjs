@@ -7,7 +7,7 @@ import { faultIn } from "./check-code.mjs";
 import { NO_CHANGE } from "./edits.mjs";
 import { createLanding } from "./landing.mjs";
 import { createBoxReader, movableOn } from "./moves.mjs";
-import { isSame, MOST_PROMPTS, REFUSALS, refused } from "./pages.mjs";
+import { countOf, MOST_AROUND, MOST_PROMPTS, REFUSALS, refused } from "./pages.mjs";
 import { pastOf } from "./past.mjs";
 import { createAnswerReader } from "./patch.mjs";
 import { createRecent } from "./recent.mjs";
@@ -41,11 +41,12 @@ const STOPPED = { stage: "gone", html: "", tail: "" }; // Its code may be that o
 
 // `dryRun(id, code)` tries the server code of the piece `id`. `faultsOf(run)` are the errors browsers had with that script.
 // `tryOut({ jobId, author, html, check, was, box, signal })` plays a change and resolves to what readTrial in server/trials.mjs says, or to null if nobody can.
-// A cook is { triage(order), write(order) }; see server/cook-model.mjs.
-export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faultsOf = () => [], tryOut = async () => null }) {
+// `pace(person)` counts one more prompt of { author, address } and returns null, or says why that is too fast; see createShares.
+// A cook is { triage(order), write(order) }; see tools/key-cook.mjs and server/remote-cook.mjs.
+export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faultsOf = () => [], tryOut = async () => null, pace = () => null }) {
   const jobs = new Map();
-  // job id -> { cook, last, key, stop, uses }, until it is done. It never becomes part of the job, which others see: a cook holds its player's key.
-  // `key` is the mark of that key, see createKeyMark, `last` is the answer that did not help, `stop` ends the work on it, `uses` are the jobs whose code the model gets to see.
+  // job id -> { cook, last, address, stop, uses }, until it is done. It never becomes part of the job, which others see: a cook holds its player's key.
+  // `address` is the mark of where it was asked for, see createAddressMark, `last` is the answer that did not help, `stop` ends the work on it, `uses` are the jobs whose code the model gets to see.
   const hidden = new Map();
   const recent = createRecent({ now });
   let seq = 0, failures = [];
@@ -60,33 +61,37 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
   const cooking = () => all().filter((j) => COOKING.has(j.stage));
 
   // The prompts that are not done yet, without the one that asks.
-  const underWay = (asking) => all().filter((j) => j.id !== asking && hidden.has(j.id)).map((j) => ({ author: j.author, key: hidden.get(j.id).key, page: j.page }));
+  const underWay = (asking) => all().filter((j) => j.id !== asking && hidden.has(j.id)).map((j) => ({ author: j.author, address: hidden.get(j.id).address, page: j.page }));
   // Why this person may not open `page`, or null. Their prompts under way count.
   const refusal = (person, page, asking) => world.refusal(person, page, underWay(asking));
   function mayOpen(id, page) {
-    const no = refusal({ author: jobs.get(id).author, key: hidden.get(id).key }, page, id);
+    const no = refusal({ author: jobs.get(id).author, address: hidden.get(id).address }, page, id);
     if (no) throw refused(no);
   }
 
   // `page` is the one the player was looking at. `last` is an answer from recent.find that this prompt shall improve on.
-  // Returns a job id, "own-prompts" if this person has too many under way, or null if the line is full.
-  function submit(prompt, author, cook, page = HOME, last = null, key = null) {
-    if (underWay().filter((one) => isSame(one, { author, key })).length >= MOST_PROMPTS) return "own-prompts";
+  // Returns a job id, "own-prompts" or "network-busy" if this person or their address has too many under way, what `pace` says, or null if the line is full.
+  function submit(prompt, author, cook, page = HOME, last = null, address = null) {
+    const person = { author, address }, has = countOf(underWay(), person);
+    if (has.author >= MOST_PROMPTS) return "own-prompts";
+    if (has.address >= MOST_AROUND) return "network-busy";
     const queued = all().filter((j) => j.stage === "queued").length;
     if (queued >= MAX_QUEUE) return null;
+    const tooFast = pace(person);
+    if (tooFast) return tooFast;
     const id = `${now().toString(36)}-${++seq}`;
-    hidden.set(id, { cook, last, key, stop: new AbortController(), uses: last ? [last.jobId] : [] });
+    hidden.set(id, { cook, last, address, stop: new AbortController(), uses: last ? [last.jobId] : [] });
     jobs.set(id, { id, seq, prompt, author, stage: "queued", page, target: null, box: null, html: "", tail: "", chars: 0, redo: false, secs: 0, bill: null, again: false, tried: null, draft: null });
     pump();
     return id;
   }
 
   // Asks once more for what an own recent answer did not do. Returns "gone", or what submit() does.
-  function retry(author, jobId, cook, key = null) {
+  function retry(author, jobId, cook, address = null) {
     const last = recent.find(author, jobId);
     const isThere = ({ action, page, target }) => (action === "move" ? movableOn(world.pieces, page).length > 0 : Boolean(world.pieces[idOf(page, target)]));
     if (!last || world.down.has(jobId) || !isThere(last.plan)) return "gone";
-    return submit(last.prompt, author, cook, last.plan.page, last, key);
+    return submit(last.prompt, author, cook, last.plan.page, last, address);
   }
 
   // Next prompt comes from whoever has the fewest on the stove, so one person cannot hog the line.
@@ -211,7 +216,7 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
 
   async function run(id) {
     const { prompt, author, page } = jobs.get(id);
-    const { pieces } = world, { last, stop, key } = hidden.get(id);
+    const { pieces } = world, { last, stop, address } = hidden.get(id);
     let limit, signal;
     const within = (ms) => { limit = AbortSignal.timeout(ms); signal = AbortSignal.any([limit, stop.signal]); return signal; };
     const pastFor = (target, { events } = world, failed = failures) => () => pastOf({ events, failures: failed, down: world.down, author, id: target });
@@ -223,7 +228,7 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
       set(id, { page: plan.page, target: plan.target, box: plan.box });
       if (plan.action === "move" && !movableOn(pieces, plan.page).length) return set(id, { stage: "gone" }); // Before the expensive call.
       if (plan.action !== "put" && plan.action !== "move") {
-        const { result } = world.land({ ...plan, prompt, author, jobId: id, key });
+        const { result } = world.land({ ...plan, prompt, author, jobId: id, address });
         set(id, { stage: result, page: plan.page, target: plan.target, box: plan.box, again: false, tried: null });
       } else {
         const target = idOf(plan.page, plan.target), old = pieces[target];
@@ -239,7 +244,7 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
           const hider = hiderOf(plan, world.pieces);
           const tried = hider ? { result: "failed", saw: `${hider.name} covers the whole screen and hides this` } : done.tried;
           const notes = tried?.result === "failed" ? withOpen(patch.notes, tried.saw) : patch.notes;
-          const { result } = world.land({ ...patch, ...landed, notes, prompt, author, jobId: id, key }), isLive = result === "live";
+          const { result } = world.land({ ...patch, ...landed, notes, prompt, author, jobId: id, address }), isLive = result === "live";
           if (isLive) recent.add({ jobId: id, author, prompt, plan: done.plan, changes: done.changes });
           set(id, { stage: result, page: patch.page, target: patch.target, box: patch.box, again: isLive, tried: tried && { result: tried.result, saw: tried.saw } });
         } });

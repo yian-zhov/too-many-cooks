@@ -50,6 +50,8 @@
   "why-site-full": "Laman penuh dan ada orang di setiap halaman. Guna halaman yang sudah ada, atau cuba lagi nanti.",
   "why-server-full": "Tiada ruang untuk satu lagi yang perlukan pelayan. Minta yang tanpa pelayan, atau cuba lagi nanti.",
   "why-own-prompts": "Anda ada 10 permintaan yang belum selesai. Hantar yang ini apabila salah satunya selesai.",
+  "why-network-busy": "Terlalu banyak permintaan datang daripada sambungan internet yang anda kongsi. Cuba lagi dalam beberapa minit.",
+  "why-day-full": "Had perubahan hari ini sudah habis: had anda, had rangkaian anda, atau had seluruh laman. Ia bermula semula pada 00:00 UTC.",
   "piece-background": "latar belakang",
   "piece-title": "tajuk",
   "piece-page": "seluruh halaman",

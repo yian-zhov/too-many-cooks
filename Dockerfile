@@ -9,6 +9,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
 COPY public ./public
+# The cook with a key, until the players' browsers ask the providers themselves.
+COPY tools/key-cook.mjs ./tools/key-cook.mjs
 
 # A new named volume gets the owner of this folder. It is the only place the server writes to.
 RUN mkdir /data && chown node:node /data

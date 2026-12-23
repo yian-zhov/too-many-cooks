@@ -3,7 +3,7 @@
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
-import { PROVIDERS } from "./cook-model.mjs";
+import { PROVIDERS } from "./menu.mjs";
 
 const PORT = 3128;
 const addressOf = (url) => { const { hostname, port } = new URL(url); return `${hostname}:${port || 443}`; };

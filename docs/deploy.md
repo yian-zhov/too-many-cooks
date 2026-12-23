@@ -263,6 +263,7 @@ After a change: `docker compose up -d`.
 | `ADMIN_KEY_FILE` | | `/run/secrets/admin_key` | A file with that secret. With both, the server does not start |
 | `BURNERS` | `6` | from `.env` | See above |
 | `DEMO` | | from `.env` | See above |
+| `TRUST_CLIENT_IP` | | `1` | Takes the visitor's address from the header `X-Client-IP`, which `deploy/common.caddy` sets to what Caddy knows. Without it the server would take everyone for one address. Never set it if visitors can reach the server without that Caddy |
 | `DEMO_PACE` | `1` | | How long the demo cook takes; smaller is faster |
 | `NODE_USE_ENV_PROXY`, `HTTPS_PROXY` | | `1`, `http://egress:3128` | Node's own settings: send requests to the providers through `egress`. Needs Node 22.21 or later |
 | `EGRESS_WAYS` | | | For `egress`: another way to a provider, such as `gemini=tunnel:3129`. Without it every provider is reached directly |
@@ -381,13 +382,14 @@ This is so for any version from before pieces could be moved: it stops at the st
 
 ## Security
 
-**The way out.** `app` has no internet. Its requests go through `egress`, which opens connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, port 443, and to nothing else. The list comes from the menu of models in `server/cook-model.mjs`. If the crowd's server code ever breaks out of its engine, it finds no internal network and no cloud metadata address. It could still talk to those two providers.
+**The way out.** `app` has no internet. Its requests go through `egress`, which opens connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, port 443, and to nothing else. The list comes from the menu of models in `server/menu.mjs`. If the crowd's server code ever breaks out of its engine, it finds no internal network and no cloud metadata address. It could still talk to those two providers.
 
-**Limits for each address.** They are in `deploy/common.caddy`. Beyond them, the answer is 429.
+**Limits for each address.** The server has [some of its own](../README.md#room-for-everyone) for prompts, stickers, new pages and the size of the history. Caddy tells it each visitor's address in `X-Client-IP` and throws away what a visitor sends under that name. These are in `deploy/common.caddy` and come before them. Beyond them, the answer is 429.
 
 | What | At most |
 | --- | --- |
-| Prompts, stickers, translations, key checks and reports together | 30 a minute |
+| Prompts, stickers and translations together | 120 a minute |
+| Key checks and reports together | 30 a minute |
 | Logins at `/admin` | 10 a minute |
 | Opening the stream of news, `/events` | 60 a minute |
 | Everything together | 500 in 10 seconds |
@@ -397,7 +399,7 @@ After changing them: `docker compose build caddy`, then `docker compose up -d`.
 What they do not do:
 
 - They do not limit how many `/events` connections one address keeps **open**, only how fast it opens them. An hour is enough to open 3,600. Each counts as somebody on the page if it has another name, and has a vote on which script hung a browser.
-- People behind one address, such as a school or a mobile network, share one limit.
+- People behind one address, such as a school or a mobile network, share one limit. The server's own tells them so: "A lot is coming from the internet connection you share right now."
 - Someone with many addresses gets the limit many times.
 
 **Tell your players that their keys pass through your server.** Each prompt carries the player's API key to your server, which hands it to the provider. The server does not write it down or log it, and forgets it when the request is done. But you could change that, and your players cannot check. The key panel says that the key goes through the server and advises a key with a spending limit. Say it too where you invite people.
@@ -447,7 +449,8 @@ Look at the logs first: `docker compose logs --tail 50 app`, and the same for `c
 | The page opens, the stage stays empty | The stage's domain fails. Open `https://s1.YOUR-STAGE-DOMAIN/stage`: it must answer with an empty page and no certificate warning |
 | Checking a key ends with "The provider did not answer" | See `docker compose logs egress`. `refused` names an address that is not on the list; `no connection` means that the machine itself does not get there |
 | The same, and the line of `egress` says `through` | The tunnel. `docker compose logs tunnel` says why. `closed without a word` means that the other machine does not get to the provider |
-| Many people get 429 at once | They arrive under one address. Is there a proxy in front, such as Cloudflare's orange cloud, or an AAAA record? See step 1 |
+| Many people get 429 at once, or read that a lot comes from the connection they share | They arrive under one address. Is there a proxy in front, such as Cloudflare's orange cloud, or an AAAA record? See step 1 |
+| Every POST request gets 500, and `app` logs `the proxy sent no address in X-Client-IP` | Something other than this project's Caddy hands the requests to `app`, or its image is older than `compose.yaml`: `docker compose build caddy`, then `docker compose up -d` |
 | POST requests get 403 `origin` | The page was opened under another name than `SHELL_DOMAIN` |
 | Open pages still say "Connection lost" after a restart | They try again by themselves, at most 30 seconds apart. If many share one address, some have to wait longer, because Caddy lets each address open 60 streams a minute |
 | `/admin` answers 404 | The server has no admin key. See [The admin key](#the-admin-key) |

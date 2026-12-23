@@ -17,9 +17,9 @@ import { renderPage, TABLES, wordsFor } from "./language.mjs";
 import { createLive, RECENT } from "./live.mjs";
 import { sharedAt, tagsFor } from "./share.mjs";
 import { createDemoCook } from "./cook-demo.mjs";
-import { checkKey, createKeyCook, menuFor, ModelError, PROVIDERS } from "./cook-model.mjs";
-import { createKeyMark, loadSalt, publicId } from "./identity.mjs";
-import { createLimiter } from "./limiter.mjs";
+import { menuFor, PROVIDERS } from "./menu.mjs";
+import { addressOf, createAddressMark, loadSalt, publicId } from "./identity.mjs";
+import { createLimiter, createShares, PROMPT_PACE, STICKER_PACE } from "./limiter.mjs";
 import { originsFor } from "./origins.mjs";
 import { createHung } from "./hung.mjs";
 import { createTabs } from "./tabs.mjs";
@@ -40,6 +40,8 @@ import { REACTIONS } from "../public/reaction-set.js";
 import { STUCK_MS } from "../public/ledger.js";
 import { LIBS } from "../public/libs.js";
 import { HOME, NAME, pageOf } from "../public/place.js";
+import { ModelError } from "../public/provider-stream.js";
+import { checkKey, createKeyCook } from "../tools/key-cook.mjs"; // Until the players' browsers ask the providers themselves.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const env = process.env;
@@ -76,7 +78,7 @@ const demoCook = env.DEMO === "1" ? createDemoCook({ pace: Number(env.DEMO_PACE 
 const MENU = JSON.stringify({ demo: Boolean(demoCook), providers: menuFor(PROVIDERS) }).replaceAll("<", "\\u003c");
 const faults = createFaults({ pieces: () => world.pieces, authorOf: world.authorOf });
 const trials = createTrials({ isHere: (author) => page.isHere(author) });
-const kitchen = createKitchen({ world, burners: Number(env.BURNERS ?? 6), dryRun: runner.dryRun, faultsOf: faults.of, tryOut: trials.ask });
+const kitchen = createKitchen({ world, burners: Number(env.BURNERS ?? 6), dryRun: runner.dryRun, faultsOf: faults.of, tryOut: trials.ask, pace: createShares(PROMPT_PACE) });
 // At once, a whole page with its backdrop and effects; then one every two seconds.
 const mayRestore = createLimiter({ perSecond: 0.5, burst: MAX_PIECES + 2 });
 const mayRetry = createLimiter({ perSecond: 0.1, burst: 3 }); // It always thinks, which is slow and costs the most.
@@ -89,7 +91,7 @@ const mayCall = createLimiter({ perSecond: 10, burst: 20 });
 const mayCheck = createLimiter({ perSecond: 0.2, burst: 6 });
 const siteMayCheck = createLimiter({ perSecond: 5, burst: 50 });
 
-const mayDraw = createLimiter({ perSecond: 0.1, burst: 3 });
+const drawPace = createShares(STICKER_PACE);
 const mayTranslate = createLimiter({ perSecond: 0.5, burst: 10 });
 const translator = createTranslator({ history });
 const { pack, save: saveUses } = openPack(LOG);
@@ -133,7 +135,8 @@ const MAX_BODY = { "/shared": 100_000, "/call": 16_000, "/tried": 16_000 }, MAX_
 
 const REPORTED = { ok: 200, report: 400, unknown: 404, down: 410, fast: 429 };
 const UNREAD = { rev: 404, down: 410 }; // Why the prompt of a change cannot be translated.
-const REFUSED = { "own-pages": 409, "pages-fast": 429, "site-full": 503, "server-full": 503, "own-prompts": 429 }; // See server/pages.mjs.
+const REFUSED = { "own-pages": 409, "pages-fast": 429, "site-full": 503, "server-full": 503, "own-prompts": 429, "network-busy": 429, "day-full": 429 }; // See server/pages.mjs.
+const UNSENT = { ...REFUSED, fast: 429 }; // What the kitchen may say of a prompt instead of taking it.
 const RESTORED = { ok: 200, author: 403, rev: 404, live: 409, down: 410, fast: 429, ...REFUSED };
 
 const zip = promisify(gzip);
@@ -182,12 +185,13 @@ function listFrom(text) {
   }
 }
 
-// The cook for one prompt and the mark of the key that pays for it, or the code of what is wrong with the order. The demo has no keys.
-const markOf = createKeyMark();
+const isBehindProxy = env.TRUST_CLIENT_IP === "1", markOf = createAddressMark();
+
+// The cook for one prompt, or the code of what is wrong with the order. The demo has no keys.
 function cookFor({ provider, model, apiKey }) {
-  if (demoCook) return { cook: demoCook, key: null };
+  if (demoCook) return { cook: demoCook };
   try {
-    return { cook: createKeyCook({ provider, model, apiKey }), key: markOf(apiKey) };
+    return { cook: createKeyCook({ provider, model, apiKey }) };
   } catch (err) {
     return { error: err instanceof ModelError ? "key" : "model" };
   }
@@ -202,6 +206,7 @@ async function handle(req, res) {
   if (req.method === "POST") {
     if (req.headers.origin !== site.shell) return send(res, 403, { error: "origin" });
     if (!viewer) return send(res, 400, { error: "me" });
+    const address = markOf(addressOf(req, isBehindProxy)); // Nothing but this mark goes further.
     const body = await readJson(req, MAX_BODY[url.pathname] ?? MAX_OTHER_BODY).catch(() => null);
     if (!body) return send(res, 400, { error: "body" });
     // A key belongs in `apiKey`. In any other place it is a mistake or a trick, and others would read it. Shared data is looked at one by one,
@@ -209,12 +214,12 @@ async function handle(req, res) {
     const { apiKey: _, ops: __, result: ___, ...said } = body;
     if (saysKey(said)) return send(res, 400, { error: "secret" });
     if (url.pathname === "/prompt" && Object.hasOwn(body, "again")) {
-      const { cook, key, error } = cookFor(body);
+      const { cook, error } = cookFor(body);
       if (error) return send(res, 400, { error });
       if (!mayRetry(viewer)) return send(res, 429, { error: "fast" });
-      const id = kitchen.retry(viewer, body.again, cook, key);
+      const id = kitchen.retry(viewer, body.again, cook, address);
       if (id === "gone") return send(res, 410, { error: "gone" });
-      if (Object.hasOwn(REFUSED, id)) return send(res, REFUSED[id], { error: id });
+      if (Object.hasOwn(UNSENT, id)) return send(res, UNSENT[id], { error: id });
       return id ? send(res, 202, { id }) : send(res, 503, { error: "full" });
     }
     if (url.pathname === "/prompt") {
@@ -222,12 +227,12 @@ async function handle(req, res) {
       if (!prompt) return send(res, 400, { error: "empty" });
       const page = body.page ?? HOME;
       if (typeof page !== "string" || !NAME.test(page)) return send(res, 400, { error: "page" });
-      const { cook, key, error } = cookFor(body);
+      const { cook, error } = cookFor(body);
       if (error) return send(res, 400, { error });
-      const no = kitchen.refusal({ author: viewer, key }, page);
+      const no = kitchen.refusal({ author: viewer, address }, page);
       if (no) return send(res, REFUSED[no], { error: no });
-      const id = kitchen.submit(prompt, viewer, cook, page, null, key);
-      if (Object.hasOwn(REFUSED, id)) return send(res, REFUSED[id], { error: id });
+      const id = kitchen.submit(prompt, viewer, cook, page, null, address);
+      if (Object.hasOwn(UNSENT, id)) return send(res, UNSENT[id], { error: id });
       return id ? send(res, 202, { id }) : send(res, 503, { error: "full" });
     }
     if (url.pathname === "/sticker") {
@@ -235,7 +240,8 @@ async function handle(req, res) {
       if (!prompt) return send(res, 400, { error: "empty" });
       const { cook, error } = cookFor(body);
       if (error) return send(res, 400, { error });
-      return mayDraw(viewer) ? drawSticker(res, viewer, { prompt, cook }) : send(res, 429, { error: "fast" });
+      const tooFast = drawPace({ author: viewer, address });
+      return tooFast ? send(res, 429, { error: tooFast }) : drawSticker(res, viewer, { prompt, cook });
     }
     if (url.pathname === "/translate") {
       const { rev, lang } = body, found = translator.look(rev); // A change by its number. Whatever text is sent along is not looked at.
@@ -257,7 +263,7 @@ async function handle(req, res) {
     if (url.pathname === "/restore") {
       const { rev, page } = body;
       if (page !== undefined && (typeof page !== "string" || !NAME.test(page))) return send(res, 400, { error: "page" });
-      const result = !Number.isInteger(rev) ? "rev" : mayRestore(viewer) ? world.restore(viewer, rev, page, kitchen.refusal) : "fast";
+      const result = !Number.isInteger(rev) ? "rev" : mayRestore(viewer) ? world.restore(viewer, rev, page, kitchen.refusal, address) : "fast";
       return send(res, RESTORED[result], result === "ok" ? {} : { error: result });
     }
     if (url.pathname === "/report") {

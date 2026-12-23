@@ -51,6 +51,8 @@
   "why-site-full": "Alles ist voll und auf jeder Seite ist jemand. Nimm eine Seite, die es schon gibt, oder versuch es später.",
   "why-server-full": "Kein Platz mehr für ein Teil, das den Server braucht. Bitte um eins ohne Server oder versuch es später.",
   "why-own-prompts": "Du hast 10 Wünsche, die noch nicht fertig sind. Schick diesen, sobald einer davon fertig ist.",
+  "why-network-busy": "Über den Internetanschluss, den du mit anderen teilst, kommt gerade sehr viel. Versuch es in ein paar Minuten nochmal.",
+  "why-day-full": "Das Limit für Änderungen ist für heute aufgebraucht: deins, das deines Netzes oder das der ganzen Seite. Um 00:00 UTC geht es von vorn los.",
   "piece-background": "Hintergrund",
   "piece-title": "Titel",
   "piece-page": "ganze Seite",

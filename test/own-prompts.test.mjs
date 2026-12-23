@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { TABLES } from "../server/language.mjs";
 import { createKitchen } from "../server/kitchen.mjs";
+import { MOST_AROUND } from "../server/pages.mjs";
 import { createWorld } from "../server/world.mjs";
 import { delta, ending, fakeModel, plan, planText, promptOf, stepOf } from "./fake-model.mjs";
 import { createSite, until } from "./site.mjs";
@@ -15,15 +16,15 @@ const MOST = 10, NO = "own-prompts";
 const done = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await sleep(5); assert.ok(ok(), "timed out"); };
 
 // Every prompt waits in its first call until the test lets it go: open(prompt) or, for one that fails, open(prompt, error).
-function setup(burners = 3) {
-  const world = createWorld(), k = createKitchen({ world, burners }), gates = new Map();
+function setup(more) {
+  const world = createWorld(), k = createKitchen({ world, burners: 3, ...more }), gates = new Map();
   const gate = (prompt) => { if (!gates.has(prompt)) gates.set(prompt, Promise.withResolvers()); return gates.get(prompt); };
   const cook = {
     async triage({ prompt }) { const wrong = await gate(prompt).promise; if (wrong) throw new Error(wrong); return planText({ target: "cat" }); },
     async* write() { yield "{}\nx"; },
   };
-  const ask = (author, prompt, key = null) => k.submit(prompt, author, cook, "home", null, key);
-  const fill = (author, count = MOST, key = null) => Array.from({ length: count }, (_, i) => ask(author, `${author}${i}`, key));
+  const ask = (author, prompt, address = null) => k.submit(prompt, author, cook, "home", null, address);
+  const fill = (author, count = MOST, address = null) => Array.from({ length: count }, (_, i) => ask(author, `${author}${i}`, address));
   return { world, k, cook, ask, fill, open: (prompt, wrong) => gate(prompt).resolve(wrong), stage: (id) => k.jobs.find((j) => j.id === id)?.stage };
 }
 
@@ -51,16 +52,26 @@ test("a place is free the moment a prompt lands, fails or is taken down", async 
   assert.notEqual(ask("ann", "after-takedown"), NO);
 });
 
-test("another browser with the same key is the same person, and without a key only the browser counts", () => {
-  const { ask, fill } = setup();
-  fill("ann", 6, "K1"); fill("ann-2", 4, "K1");
-  assert.equal(ask("ann-3", "more", "K1"), NO);
-  assert.equal(ask("ann", "more", "K1"), NO);
-  assert.notEqual(ask("ann-3", "other", "K2"), NO);
-  assert.notEqual(ask("ann", "own", "K2"), NO, "six by the browser, not ten");
-  const demo = setup();
-  demo.fill("ann");
-  assert.notEqual(demo.ask("bob", "b"), NO);
+test("people at one address each have their own ten, and together they have sixty", () => {
+  const { k, ask, fill } = setup();
+  fill("ann", MOST, "A1");
+  assert.equal(ask("ann", "more", "A2"), NO, "wherever she is");
+  const ids = Array.from({ length: MOST_AROUND - MOST }, (_, i) => ask(`b${i}`, "p", "A1"));
+  assert.equal(new Set(ids).size, MOST_AROUND - MOST);
+  assert.equal(ids.some((id) => ["network-busy", NO, null].includes(id)), false);
+  assert.equal(ask("new", "p", "A1"), "network-busy", "a new browser does not help");
+  assert.equal(k.jobs.length, MOST_AROUND);
+  assert.notEqual(ask("new", "p", "A2"), "network-busy");
+  const unknown = setup();
+  for (let i = 0; i < MOST_AROUND + 5; i++) assert.match(unknown.ask(`b${i}`, "p"), /-\d+$/);
+});
+
+test("a prompt that is refused for another reason does not count against how fast one may send", () => {
+  const asked = [], { ask, fill } = setup({ pace: (person) => { asked.push(person); return asked.length > MOST ? "fast" : null; } });
+  fill("ann", MOST, "A1");
+  assert.equal(ask("ann", "more", "A1"), NO);
+  assert.deepEqual([asked.length, asked[0]], [MOST, { author: "ann", address: "A1" }]);
+  assert.equal(ask("bob", "b"), "fast");
 });
 
 test("thinking again counts like any other prompt", async () => {
@@ -87,20 +98,18 @@ test("over HTTP it is 429 own-prompts, for a prompt and for thinking again", { t
   const server = await site.start(t, dir, { FAKE_MODEL: baseUrl });
   const ann = site.watch(t, "private-ann");
   const ask = async (me, body, apiKey = "sk-ann-0123456789") => { const res = await site.post(me, "/prompt", { provider: "deepseek", model: "deepseek-flash", apiKey, ...body }); return [res.status, await res.json()]; };
-  const [status, { id }] = await ask("private-ann", { prompt: "quick" });
-  assert.equal(status, 202);
-  await until(() => ann.pieces.length === 1, "the first one is live");
-
   for (let i = 0; i < MOST; i++) assert.equal((await ask("private-ann", { prompt: `slow ${i}` }))[0], 202);
-  const refused = [429, { error: NO }];
-  assert.deepEqual(await ask("private-ann", { prompt: "slow more" }), refused);
-  assert.deepEqual(await ask("private-ann", { again: id }), refused);
-  assert.deepEqual(await ask("private-ann-2", { prompt: "slow more" }), refused, "another browser with that key");
-  assert.equal((await ask("private-bob", { prompt: "slow bob" }, "sk-bob-0123456789"))[0], 202);
-
+  assert.deepEqual(await ask("private-ann", { prompt: "slow more" }), [429, { error: NO }]);
+  assert.equal((await ask("private-ann-2", { prompt: "slow two" }))[0], 202, "another browser is another person, whatever its key");
   waiting.shift()();
-  await until(() => ann.jobs.some((j) => j.prompt === "slow 0" && j.stage === "live") || ann.stages.get("slow 0")?.includes("live"), "one is done");
-  assert.equal((await ask("private-ann", { prompt: "slow next" }))[0], 202);
+  await until(() => ann.stages.get("slow 0")?.includes("live"), "one is done");
+  assert.deepEqual(await ask("private-ann", { prompt: "slow next" }), [429, { error: "fast" }], "a place is free, but she has sent ten in a row");
+
+  const bob = "private-bob", [status, { id }] = await ask(bob, { prompt: "quick" });
+  assert.equal(status, 202);
+  await until(() => ann.stages.get("quick")?.includes("live"), "his is live");
+  for (let i = 1; i < MOST; i++) assert.equal((await ask(bob, { prompt: `slow bob ${i}` }))[0], 202);
+  assert.deepEqual(await ask(bob, { again: id }), [429, { error: "fast" }], "thinking again is sending, too");
   waiting.forEach((go) => go());
   ann.close();
   await server.stop();

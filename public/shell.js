@@ -361,7 +361,8 @@ function row(j) {
   return li;
 }
 
-const REFUSED = new Set(["own-pages", "pages-fast", "site-full", "server-full", "own-prompts"]); // See server/pages.mjs.
+const REFUSED = new Set(["own-pages", "pages-fast", "site-full", "server-full", "own-prompts", "network-busy", "day-full"]); // See server/pages.mjs.
+const wordOf = (error) => (error === "fast" ? "too-fast" : REFUSED.has(error) ? `why-${error}` : undefined);
 
 const votes = createVotes({ $, t, async cast(page, side) {
   try {
@@ -378,7 +379,7 @@ async function restore(rev, page) {
     const res = await post("/restore", { rev, page });
     if (res.ok) return "ok";
     const { error = "retry" } = await res.json(); // A server in trouble gives no reason.
-    return error === "fast" ? "too-fast" : REFUSED.has(error) ? `why-${error}` : error;
+    return wordOf(error) ?? error;
   } catch (e) {
     console.warn(e.message);
     return "retry";
@@ -392,7 +393,7 @@ async function askAgain(id) {
     const res = await post("/prompt", { again: id, ...order });
     const answer = await res.json();
     if (res.ok) { remember(answer.id); return "ok"; }
-    return { fast: "too-fast", gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? (REFUSED.has(answer.error) ? `why-${answer.error}` : "retry");
+    return { gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? wordOf(answer.error) ?? "retry";
   } catch (e) {
     console.warn(e.message);
     return "retry";
@@ -543,7 +544,7 @@ async function send() {
   }
   const back = giveBack(prompt);
   if (error === "key") return panel.open({ wait: back, word: "key-bad" });
-  setBurnt({ prompt, word: error === "full" ? "full" : REFUSED.has(error) ? `why-${error}` : "retry" });
+  setBurnt({ prompt, word: error === "full" ? "full" : wordOf(error) ?? "retry" });
 }
 
 $("replay").onclick = () => {

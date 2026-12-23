@@ -1,7 +1,7 @@
 // The watchdog in the real main page script: which script is skipped after a stage has gone silent, and that none is after one was loaded again.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { menuFor, PROVIDERS } from "../server/cook-model.mjs";
+import { menuFor, PROVIDERS } from "../server/menu.mjs";
 import { wordsFor } from "../server/language.mjs";
 import { openBrowser } from "./fake-dom.mjs";
 

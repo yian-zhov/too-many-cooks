@@ -52,6 +52,8 @@
   "why-site-full": "Le site est plein et il y a du monde sur chaque page. Utilise une page existante ou réessaie plus tard.",
   "why-server-full": "Plus de place pour un élément qui a besoin du serveur. Demande-le sans serveur ou réessaie plus tard.",
   "why-own-prompts": "Tu as 10 demandes qui ne sont pas encore terminées. Envoie celle-ci quand l’une d’elles le sera.",
+  "why-network-busy": "Trop de demandes arrivent en ce moment de la connexion internet que tu partages. Réessaie dans quelques minutes.",
+  "why-day-full": "La limite de changements du jour est atteinte : la tienne, celle de ton réseau ou celle de tout le site. Elle repart à zéro à 00:00 UTC.",
   "piece-background": "fond",
   "piece-title": "titre",
   "piece-page": "toute la page",
