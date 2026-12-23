@@ -45,6 +45,7 @@
   "why-model-key": "Clé refusée",
   "why-model-balance": "Plus de crédit",
   "why-model-rate": "Modèle débordé",
+  "why-model-unreachable": "Ce site ne peut pas joindre ce fournisseur pour le moment. Réessayez plus tard ou choisissez-en un autre.",
   "why-bad-answer": "Réponse incompréhensible",
   "why-code": "Le code écrit ne marche pas",
   "why-same": "C'est déjà comme ça, rien n'a changé. Dis-le autrement.",

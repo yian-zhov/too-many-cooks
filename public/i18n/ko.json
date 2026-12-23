@@ -43,6 +43,7 @@
   "why-model-key": "키가 거부됨",
   "why-model-balance": "잔액 부족",
   "why-model-rate": "모델이 너무 바빠요",
+  "why-model-unreachable": "지금은 이 사이트에서 이 제공업체에 연결할 수 없어요. 나중에 다시 시도하거나 다른 제공업체를 고르세요.",
   "why-bad-answer": "알 수 없는 답변",
   "why-code": "작성한 코드가 실행되지 않음",
   "why-same": "이미 그 상태라 바뀐 게 없어요. 다르게 말해 보세요",

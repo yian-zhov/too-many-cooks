@@ -44,6 +44,7 @@
   "why-model-key": "Anahtar reddedildi",
   "why-model-balance": "Bakiye bitti",
   "why-model-rate": "Model çok yoğun",
+  "why-model-unreachable": "Bu site şu anda bu sağlayıcıya ulaşamıyor. Daha sonra yeniden dene ya da başka bir sağlayıcı seç.",
   "why-bad-answer": "Cevap anlamsızdı",
   "why-code": "Yazdığı kod çalışmıyor",
   "why-same": "Zaten böyle, hiçbir şey değişmedi. Başka sözlerle dene.",

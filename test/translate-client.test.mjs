@@ -84,7 +84,7 @@ test("without a key nothing is sent; the panel opens, and this one goes on once 
 
 test("every refusal and failure says why and what it cost, can be tried again, and trouble with the key leads to the panel", async () => {
   const ends = [[() => say({ error: "fast" }, 429), "too-fast"], [() => say({ error: "down" }, 410), "stage-gone"], [() => say({ error: "rev" }, 404), "retry"],
-    [() => { throw new Error("offline"); }, "retry"], [model({ err: new ModelError("rate") }), "why-model-rate"],
+    [() => { throw new Error("offline"); }, "retry"], [model({ err: new ModelError("rate") }), "why-model-rate"], [model({ err: new ModelError("unreachable") }), "why-model-unreachable"],
     [model({ err: new ModelError("key") }), "why-model-key", "key-bad"], [model({ err: new ModelError("balance") }), "why-model-balance", "key-empty"]];
   const el = fresh()(7, prompt), { news, change, button } = parts(el);
   for (const [answer, word, key] of ends) {

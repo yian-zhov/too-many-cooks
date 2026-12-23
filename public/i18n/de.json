@@ -44,6 +44,7 @@
   "why-model-key": "Schlüssel abgelehnt",
   "why-model-balance": "Guthaben leer",
   "why-model-rate": "Modell überlastet",
+  "why-model-unreachable": "Diese Seite erreicht den Anbieter gerade nicht. Versuche es später noch einmal oder wähle einen anderen.",
   "why-bad-answer": "Antwort war Unsinn",
   "why-code": "Der geschriebene Code läuft nicht",
   "why-same": "Ist schon so, nichts hat sich geändert. Sag es anders.",

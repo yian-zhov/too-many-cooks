@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { sealedFetch } from "../public/sealed-fetch.js";
 import { LineError } from "../public/provider-ask.js";
+import { reasonOf } from "../public/provider-stream.js";
 
 const bytes = (text) => new TextEncoder().encode(text), textOf = (data) => new TextDecoder().decode(data);
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
@@ -171,11 +172,20 @@ test("a request that is too large for the tunnel is no accident, whichever limit
     assert.match(err.message, /too much was sent/);
     isShut(one);
   }
-  for (const reason of ["late", "over", "unreachable", "broken", "silent"]) {
+  for (const reason of ["late", "over", "broken", "silent"]) {
     const one = await proved();
     one.ws.end(4000, reason);
     assert.ok(await caught(one.res) instanceof LineError, reason);
   }
+});
+
+test("a provider that our server cannot reach is a reason of its own, and no accident", async () => {
+  const one = start();
+  one.ws.open();
+  one.ws.end(4000, "unreachable");
+  const err = await caught(one.res);
+  assert.deepEqual([err instanceof LineError, err.name, reasonOf(err)], [false, "ModelError", "unreachable"]);
+  isShut(one);
 });
 
 test("a handshake has 20 seconds, an answer has as long as it takes", async (t) => {

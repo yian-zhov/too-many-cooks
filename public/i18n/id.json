@@ -43,6 +43,7 @@
   "why-model-key": "Kunci ditolak",
   "why-model-balance": "Saldo habis",
   "why-model-rate": "Model terlalu sibuk",
+  "why-model-unreachable": "Situs ini sedang tidak dapat menghubungi penyedia ini. Coba lagi nanti, atau pilih penyedia lain.",
   "why-bad-answer": "Jawabannya ngawur",
   "why-code": "Kode yang ditulis tidak berjalan",
   "why-same": "Sudah begitu, tidak ada yang berubah. Coba kata lain.",

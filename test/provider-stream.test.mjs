@@ -53,7 +53,7 @@ test("every way to fail has one of the reasons that may be told to the server", 
   assert.deepEqual(await Promise.all([401, 403, 402, 429, 500, 400].map((status) => ofStatus(status))), ["key", "key", "balance", "rate", "other", "other"]);
   assert.equal(await ofStatus(400, "Please pass a valid API key"), "key");
   assert.deepEqual([cutOff("length"), cutOff("content_filter"), cutOff(null), new TypeError("no network")].map(reasonOf), ["length", "declined", "other", "other"]);
-  assert.deepEqual(END_ERRORS.toSorted(), ["balance", "declined", "key", "length", "other", "rate"]);
+  assert.deepEqual(END_ERRORS.toSorted(), ["balance", "declined", "key", "length", "other", "rate", "unreachable"]);
 });
 
 test("no error holds the key", async () => {

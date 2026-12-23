@@ -43,6 +43,7 @@
   "why-model-key": "key 不對",
   "why-model-balance": "沒餘額了",
   "why-model-rate": "模型太忙",
+  "why-model-unreachable": "本站現在連不上這家服務商。請稍後再試，或換另一家。",
   "why-bad-answer": "回答看不懂",
   "why-code": "寫的程式碼跑不起來",
   "why-same": "已經是這個樣子了，什麼都沒變。換個說法試試",

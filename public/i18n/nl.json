@@ -44,6 +44,7 @@
   "why-model-key": "Sleutel geweigerd",
   "why-model-balance": "Tegoed op",
   "why-model-rate": "Model is te druk",
+  "why-model-unreachable": "Deze site kan de aanbieder nu niet bereiken. Probeer het later opnieuw of kies een andere.",
   "why-bad-answer": "Antwoord sloeg nergens op",
   "why-code": "De geschreven code werkt niet",
   "why-same": "Het is al zo, er is niets veranderd. Zeg het anders.",

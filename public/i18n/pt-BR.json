@@ -45,6 +45,7 @@
   "why-model-key": "Chave recusada",
   "why-model-balance": "Sem saldo",
   "why-model-rate": "O modelo está lotado",
+  "why-model-unreachable": "Este site não consegue se conectar a este provedor agora. Tente mais tarde ou escolha outro.",
   "why-bad-answer": "Resposta sem sentido",
   "why-code": "O código escrito não funciona",
   "why-same": "Já estava assim, nada mudou. Diga de outro jeito.",

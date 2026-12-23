@@ -45,6 +45,7 @@
   "why-model-key": "Clave rechazada",
   "why-model-balance": "Sin saldo",
   "why-model-rate": "El modelo está saturado",
+  "why-model-unreachable": "Este sitio no puede conectar ahora con este proveedor. Inténtalo más tarde o elige otro.",
   "why-bad-answer": "Respuesta sin sentido",
   "why-code": "El código que escribió no funciona",
   "why-same": "Ya estaba así, nada ha cambiado. Dilo de otra forma.",

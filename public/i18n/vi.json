@@ -43,6 +43,7 @@
   "why-model-key": "Khóa bị từ chối",
   "why-model-balance": "Hết tiền",
   "why-model-rate": "Mô hình quá tải",
+  "why-model-unreachable": "Trang này hiện không kết nối được với nhà cung cấp này. Hãy thử lại sau hoặc chọn nhà cung cấp khác.",
   "why-bad-answer": "Trả lời khó hiểu",
   "why-code": "Mã viết ra không chạy được",
   "why-same": "Vốn đã vậy rồi, không có gì thay đổi. Thử nói cách khác nhé.",

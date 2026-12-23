@@ -45,6 +45,7 @@
   "why-model-key": "Chiave rifiutata",
   "why-model-balance": "Credito finito",
   "why-model-rate": "Modello sovraccarico",
+  "why-model-unreachable": "Al momento questo sito non riesce a raggiungere il fornitore. Riprova più tardi o scegline un altro.",
   "why-bad-answer": "Risposta senza senso",
   "why-code": "Il codice scritto non funziona",
   "why-same": "È già così, nulla è cambiato. Dillo in altro modo.",

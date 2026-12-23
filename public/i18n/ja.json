@@ -43,6 +43,7 @@
   "why-model-key": "キーが無効",
   "why-model-balance": "残高切れ",
   "why-model-rate": "モデルが混雑中",
+  "why-model-unreachable": "当サイトは現在、この提供元に接続できません。しばらくしてからもう一度試すか、別の提供元を選んでください。",
   "why-bad-answer": "意味不明な回答",
   "why-code": "書いたコードが動かない",
   "why-same": "もうその状態なので、何も変わりませんでした。別の言い方で試してみて",

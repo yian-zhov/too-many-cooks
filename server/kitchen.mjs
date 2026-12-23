@@ -37,7 +37,7 @@ const COOKING = new Set(["aiming", "thinking", "writing", "trying"]);
 const MAX_FAILURES = 300;
 
 // Viewers get one of these codes. An error's own words may hold anything, so they stay in the server's log.
-export const MODEL_FAILURES = { key: "model-key", balance: "model-balance", rate: "model-rate", declined: "declined" };
+export const MODEL_FAILURES = { key: "model-key", balance: "model-balance", rate: "model-rate", declined: "declined", unreachable: "model-unreachable" };
 const ANSWER_FAILURES = { ...Object.fromEntries(["too much code", "no code", "no plan", "unknown action", "unknown kind", "bad request", "bad target", "bad page"].map((m) => [m, "bad-answer"])), "bad code": "code", [NO_CHANGE]: "same" };
 export const FAILURES = [...new Set(["timeout", "away", "broken", ...Object.values(MODEL_FAILURES), ...Object.values(ANSWER_FAILURES), ...REFUSALS])];
 const lookup = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);

@@ -43,6 +43,7 @@
   "why-model-key": "Kunci ditolak",
   "why-model-balance": "Kredit habis",
   "why-model-rate": "Model terlalu sibuk",
+  "why-model-unreachable": "Laman ini tidak dapat menghubungi penyedia ini sekarang. Cuba lagi nanti, atau pilih penyedia lain.",
   "why-bad-answer": "Jawapan tak masuk akal",
   "why-code": "Kod yang ditulis tidak berjalan",
   "why-same": "Memang sudah begitu, tiada yang berubah. Cuba ayat lain.",

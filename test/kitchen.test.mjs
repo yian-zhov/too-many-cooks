@@ -56,7 +56,7 @@ test("a change made meanwhile by someone else neither holds a prompt back nor co
 
 test("a failure in either call is broadcast as a known code, never as the error's own words", async () => {
   const fail = (message, kind) => () => { throw Object.assign(new Error(message), { kind }); };
-  const both = { "model-key": fail("sk-123 is wrong", "key"), "model-rate": fail("x", "rate"), broken: fail("x", "constructor"), declined: () => "sorry, I cannot do that\n" };
+  const both = { "model-key": fail("sk-123 is wrong", "key"), "model-rate": fail("x", "rate"), "model-unreachable": fail("x", "unreachable"), broken: fail("x", "constructor"), declined: () => "sorry, I cannot do that\n" };
   const plans = { ...both, "bad-answer": () => planText({ target: "../x" }) };
   const writes = { ...both, "bad-answer": () => HEAD, code: () => `${HEAD}<script>let a; let a;</script>` };
   assert.deepEqual(FAILURES.filter((code) => !["timeout", "away", "model-balance", "same"].includes(code) && !REFUSALS.includes(code)).sort(), Object.keys(writes).sort());
@@ -65,7 +65,7 @@ test("a failure in either call is broadcast as a known code, never as the error'
   for (const code of Object.keys(writes)) k.submit(code, "bob", cookWith("cat", async function* () { yield writes[code](); }));
   await settled(k);
   for (const j of k.jobs) assert.equal(j.why, j.prompt, j.author);
-  assert.equal(k.jobs.length, 11);
+  assert.equal(k.jobs.length, 13);
 });
 
 test("a cook that breaks frees its burner", async () => {

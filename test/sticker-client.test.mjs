@@ -121,7 +121,7 @@ test("every refusal and failure says why, and trouble with the key leads to the 
   const fails = (err) => [asked1("~e"), async () => { throw err; }, () => Response.json({ why: "declined" })];
   const ends = [[[no("fast", 429)], t("too-fast")], [[no("network-busy", 429)], t("why-network-busy")], [[no("full", 503)], t("full")], [[no(undefined, 500)], t("retry")], [[() => { throw new Error("offline"); }], t("retry")],
     [brings({ why: "not-allowed", what: "<script>" }), t("sticker-not-allowed", { what: "<script>" })], [brings({ why: "still" }), t("sticker-still")],
-    [[asked1("~e"), async () => ({ usage: null, finish: "length" }), () => Response.json({ why: "unreadable" })], t("sticker-too-big")], [fails(new Error("SECRET")), t("why-broken")],
+    [[asked1("~e"), async () => ({ usage: null, finish: "length" }), () => Response.json({ why: "unreadable" })], t("sticker-too-big")], [fails(new Error("SECRET")), t("why-broken")], [fails(new ModelError("unreachable")), t("why-model-unreachable")],
     [fails(new ModelError("key")), t("why-model-key"), true], [fails(new ModelError("balance")), t("why-model-balance"), true]];
   for (const [[asks, thinks = async () => ({ usage: null, finish: "stop" }), hears], text, key = false] of ends) {
     [reply, model, done] = [asks, thinks, hears];

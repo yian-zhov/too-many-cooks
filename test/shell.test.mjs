@@ -8,7 +8,7 @@ import { El, openBrowser } from "./fake-dom.mjs";
 
 const KEY = "sk-MARKED-key", words = wordsFor("en"), t = (key) => words.words[key];
 const say = (body, status = 200) => new Response(JSON.stringify(body), { status });
-const verdicts = { [KEY]: { valid: true }, "sk-poor": { valid: false, kind: "balance" }, "sk-wrong": { valid: false, kind: "key" }, "sk-many": { valid: false, kind: "rate" } };
+const verdicts = { [KEY]: { valid: true }, "sk-poor": { valid: false, kind: "balance" }, "sk-wrong": { valid: false, kind: "key" }, "sk-many": { valid: false, kind: "rate" }, "sk-far": { valid: false, kind: "unreachable" } };
 const answers = {};
 const written = ({ body }) => say({ answers: JSON.parse(body).ops.map(() => true) });
 let sharedAnswer = written;
@@ -55,7 +55,7 @@ test("a prompt sent without a key waits for one, then goes out by itself", async
   assert.equal(prompts().length, 0);
   assert.equal($("get").href, "https://platform.deepseek.com/api_keys");
 
-  for (const [key, word] of [["sk-wrong", "key-bad"], ["sk-poor", "key-empty"], ["sk-many", "key-rate"]]) {
+  for (const [key, word] of [["sk-wrong", "key-bad"], ["sk-poor", "key-empty"], ["sk-many", "key-rate"], ["sk-far", "why-model-unreachable"]]) {
     await paste(key);
     assert.equal($("verdict").textContent, t(word));
     assert.equal($("apikey").getAttribute("aria-invalid"), "true");

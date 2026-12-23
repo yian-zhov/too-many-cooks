@@ -5,6 +5,7 @@ const MESSAGES = {
   balance: "the model account is out of credit",
   rate: "the model is rate limiting us",
   declined: "the model declined",
+  unreachable: "the provider cannot be reached",
   other: "the model request failed",
 };
 
@@ -84,7 +85,7 @@ export async function* readAnswer(res, apiKey) {
 export const cutOff = (finish) => (finish === "stop" ? null : new ModelError("other", { detail: `stream ended with ${finish ?? "no finish"}`, finish }));
 
 // Why there is no answer, in the only words a browser may tell the server.
-export const END_ERRORS = ["key", "balance", "rate", "length", "declined", "other"];
+export const END_ERRORS = ["key", "balance", "rate", "length", "declined", "unreachable", "other"];
 const ENDS = { length: "length", content_filter: "declined" };
 export const reasonOf = (err) => (err instanceof ModelError ? ENDS[err.finish] ?? err.kind : "other");
 // The other way round, for the server: the error that a cook with a key of its own would have thrown.

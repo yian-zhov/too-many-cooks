@@ -44,6 +44,7 @@
   "why-model-key": "The key was refused",
   "why-model-balance": "Out of credit",
   "why-model-rate": "The model is too busy",
+  "why-model-unreachable": "This site cannot reach this provider right now. Try again later, or choose another provider.",
   "why-bad-answer": "The answer made no sense",
   "why-code": "The code it wrote does not run",
   "why-same": "It is like that already, nothing changed. Try other words.",

@@ -168,7 +168,7 @@ test("too long an answer fails as a bad one", async () => {
 });
 
 test("what went wrong at the provider is the error the cook with a key would throw, and what it cost is still counted", async () => {
-  for (const [error, kind, detail] of [["key", "key"], ["balance", "balance"], ["rate", "rate"], ["declined", "declined"], ["other", "other"], ["length", "other", "stream ended with length"]]) {
+  for (const [error, kind, detail] of [["key", "key"], ["balance", "balance"], ["rate", "rate"], ["declined", "declined"], ["unreachable", "unreachable"], ["other", "other"], ["length", "other", "stream ended with length"]]) {
     const { remote, tickets, cook } = setup(), work = drain(cook, WRITE);
     tickets.answer("ann", { ticket: remote.take("ann", { id: "j1", n: 1, tab: "t" }).ticket, at: 0, text: "half", end: { error, usage: USAGE } });
     const { err, used } = await work;
@@ -223,7 +223,7 @@ test("the kitchen cooks with it as with any other: plan, answer, mend, and the p
 
 test("the kitchen names each failure of it as it names those of the others", async (t) => {
   t.mock.method(console, "warn", () => {});
-  const ends = { "model-key": { end: { error: "key" } }, declined: { end: { error: "declined" } }, broken: { end: { error: "length" } }, "bad-answer": { text: "x".repeat(ANSWER_CHARS.plan + 1) }, timeout: null };
+  const ends = { "model-key": { end: { error: "key" } }, declined: { end: { error: "declined" } }, "model-unreachable": { end: { error: "unreachable" } }, broken: { end: { error: "length" } }, "bad-answer": { text: "x".repeat(ANSWER_CHARS.plan + 1) }, timeout: null };
   for (const [why, answer] of Object.entries(ends)) {
     const { remote, tickets, pass } = setup(), kitchen = createKitchen({ world: createWorld() });
     const id = kitchen.submit("a cat", "ann", remote.cookFor({ author: "ann", ...CHOICE }));

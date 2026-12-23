@@ -1,6 +1,7 @@
 // fetch() over our own TLS. `Tls` is the class of the library in lib/sealed-tls-*, and the server passes on what it seals without being able
 // to read it: a WebSocket at /wire/<provider> for each TCP connection. One connection for each request, HTTP/1.1.
 import { LineError } from "./provider-ask.js";
+import { ModelError } from "./provider-stream.js";
 
 const HANDSHAKE_MS = 20_000, MAX_HEAD = 64 * 1024, CR = 13, LF = 10;
 // Why the server ends a tunnel on purpose, see server/wire.mjs. Asking again would end the same way. All other ends are accidents, also its
@@ -45,6 +46,7 @@ function openLine({ Tls, wire, provider, ticket, signal }) {
     ws.onopen = () => { opened = true; if (!over) flush(); };
     ws.onclose = ({ code, reason }) => {
       const why = code === TOO_BIG ? "up" : reason;
+      if (why === "unreachable") return stop(new ModelError(why)); // Our server tried, and the player can choose another provider.
       stop(Object.hasOwn(REFUSED, why) ? new Error(`the tunnel was closed: ${REFUSED[why]}`) : new LineError("the tunnel broke", { opened }));
     };
     ws.onmessage = ({ data }) => {

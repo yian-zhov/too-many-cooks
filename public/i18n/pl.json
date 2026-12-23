@@ -46,6 +46,7 @@
   "why-model-key": "Klucz odrzucony",
   "why-model-balance": "Brak środków",
   "why-model-rate": "Model jest zajęty",
+  "why-model-unreachable": "Ta strona nie może teraz połączyć się z tym dostawcą. Spróbuj później albo wybierz innego.",
   "why-bad-answer": "Odpowiedź bez sensu",
   "why-code": "Napisany kod nie działa",
   "why-same": "Już tak jest, nic się nie zmieniło. Powiedz inaczej.",

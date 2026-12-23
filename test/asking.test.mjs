@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAsking } from "../public/asking.js";
 import { LineError } from "../public/provider-ask.js";
+import { ModelError } from "../public/provider-stream.js";
 
 const say = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const JOB = { id: "j1", prompt: "a cat", page: "home", provider: "deepseek", model: "m" };
@@ -103,4 +104,13 @@ test("a question that is off stops the model, and a new start of the server give
   asking.update({ boot: "b2", jobs: [] }); asking.update({ boot: "b2", jobs: [] });
   assert.deepEqual(lost, ["a cat"]);
   assert.equal(kept.asking, "[]");
+});
+
+test("if the provider cannot be reached the server is told so once, and nothing is asked again", async (t) => {
+  const { asking, asked, posts, news, pass, answers } = open(t);
+  asking.add(JOB); await news(1);
+  asked[0].fail(new ModelError("unreachable"));
+  await pass(10_000);
+  assert.deepEqual(answers(), [{ ticket: "ticket-1", at: 0, text: "", end: { error: "unreachable" } }]);
+  assert.deepEqual([asked.length, posts.length], [1, 2]);
 });

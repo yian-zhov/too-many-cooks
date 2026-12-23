@@ -2,7 +2,7 @@
 import { cutOff, reasonOf } from "./provider-stream.js";
 
 export const DRAW_MS = 120_000, TRANSLATE_MS = 45_000;
-const WHYS = { key: "model-key", balance: "model-balance", rate: "model-rate", declined: "declined", length: "length", other: "broken" };
+const WHYS = { key: "model-key", balance: "model-balance", rate: "model-rate", declined: "declined", unreachable: "model-unreachable", length: "length", other: "broken" };
 // The code the player gets instead of the error's own words, which may hold anything.
 export const whyOf = (err) => WHYS[reasonOf(err)];
 
