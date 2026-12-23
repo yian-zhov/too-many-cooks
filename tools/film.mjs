@@ -1,6 +1,7 @@
 // Films "one sentence, still being typed": somebody writes in a guestbook while nine others change everything around it.
 // The site, the server, the browsers and the timeline are real, and what the camera saw is judged. Only the answers of the
-// model are written beforehand, in film/pieces.mjs, so it costs nothing and is the same every time.
+// model are written beforehand, in film/pieces.mjs, so it costs nothing and is the same every time. The browsers ask for them
+// directly, without the tunnel and its TLS: nobody but the provider can answer there.
 //
 //   node tools/film.mjs DIR            records into DIR, judges, and makes film.mp4, film.webp and cover.jpg
 //   node tools/film.mjs record DIR     all but film.mp4, on a machine without ffmpeg
@@ -21,7 +22,8 @@ import { judge, watchList, watchStage } from "./film/watch.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url)), PORT = 4747, BASE = `http://localhost:${PORT}`;
 const SIZE = { width: 1280, height: 720 }, SMALL = { width: 400, height: 640 }, COVER_AT = 21_500;
-const FLAGS = ["--no-sandbox", "--site-per-process", "--enable-unsafe-swiftshader"];
+// The last one: a script that Playwright puts in place counts as one from the internet, and such a script may not ask a server on this machine.
+const FLAGS = ["--no-sandbox", "--site-per-process", "--enable-unsafe-swiftshader", "--disable-features=LocalNetworkAccessChecks"];
 const nap = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const say = (text) => console.log(`${(performance.now() / 1000).toFixed(1)} ${text}`);
 async function until(what, test, ms = 15_000) {
@@ -29,14 +31,33 @@ async function until(what, test, ms = 15_000) {
   throw new Error(`waited too long for ${what}`);
 }
 
-async function startSite(model) {
-  const app = spawn(process.execPath, ["--import", "./test/route-models.mjs", "server/index.mjs"], { cwd: ROOT,
-    env: { ...process.env, PORT: String(PORT), FAKE_MODEL: model.url, EVENT_LOG: join(mkdtempSync(join(tmpdir(), "film-")), "events.jsonl") } });
+async function startSite() {
+  const app = spawn(process.execPath, ["server/index.mjs"], { cwd: ROOT,
+    env: { ...process.env, PORT: String(PORT), EVENT_LOG: join(mkdtempSync(join(tmpdir(), "film-")), "events.jsonl") } });
   const site = { app, out: "" };
   for (const stream of [app.stdout, app.stderr]) stream.on("data", (text) => { site.out += text; });
   await until("the site", () => site.out.includes("http://"));
   return site;
 }
+
+// What the browsers run in place of public/ask-worker.js.
+const workerFor = (model) => `import { askProvider } from "/provider-ask.js";
+const running = new Map();
+// Without the headers it is a request that every page may send, and nobody is asked beforehand.
+const send = ({ path, method, body, signal }) => fetch("${model.url}" + path, { method, body, signal });
+onmessage = async ({ data: { id, ask, stop } }) => {
+  if (stop) return running.get(id)?.abort();
+  const control = new AbortController();
+  running.set(id, control);
+  try {
+    postMessage({ id, done: await askProvider(send, { ...ask, signal: control.signal, onText: (text) => postMessage({ id, text }) }) });
+  } catch (err) {
+    if (!control.signal.aborted) console.error(err.message);
+    postMessage({ id, failed: { kind: err.kind ?? "other" } });
+  } finally {
+    running.delete(id);
+  }
+};`;
 
 const history = async () => (await fetch(`${BASE}/history`)).json();
 const stageOf = (page) => page.frames().findLast((frame) => /\/stage/.test(frame.url()));
@@ -65,7 +86,7 @@ function rhythm(text, { from, to }) {
 async function record(dir) {
   mkdirSync(dir, { recursive: true });
   const { chromium } = createRequire(import.meta.url)("playwright");
-  const model = await startModel([...BEFORE, ...CHANGES]), site = await startSite(model), errors = [];
+  const model = await startModel([...BEFORE, ...CHANGES]), site = await startSite(), errors = [];
   // Programs of their own, so that the nine do not slow down the one who is filmed. They have asked for less motion, which spares the machine.
   const [filmed, ...crowd] = await Promise.all([1, 2, 3, 4].map(() => chromium.launch({ args: FLAGS }))), contexts = () => [filmed, ...crowd].flatMap((browser) => browser.contexts());
   try {
@@ -73,16 +94,20 @@ async function record(dir) {
     async function enter(who, browser, more) {
       const context = await browser.newContext({ locale: "en-US", ...more }), page = await context.newPage();
       await context.addInitScript((who) => { if (location.hostname === "localhost") Object.assign(localStorage, { me: `film-${who}-0123456789`, "key.deepseek": `sk-film-${who}-not-a-real-key` }); }, who);
+      await context.route(/\/ask-worker\.js/, (route) => route.fulfill({ contentType: "text/javascript", body: workerFor(model) }));
       page.on("pageerror", (e) => errors.push(`${who}: ${e.message}`));
       page.on("console", (line) => { if (line.type() === "error") errors.push(`${who}: ${line.text()}`); });
       await page.goto(BASE);
       return page;
     }
+    const host = await enter("host", crowd[0], { viewport: SMALL, reducedMotion: "reduce" });
     for (const { prompt } of BEFORE) {
-      const res = await fetch(`${BASE}/prompt?me=film-host-0123456789`, { method: "POST", headers: { origin: BASE }, body: JSON.stringify({ prompt, provider: "deepseek", model: "deepseek-flash", apiKey: "sk-film-host-not-a-real-key" }) });
-      if (!res.ok) throw new Error(`${prompt}: ${res.status} ${await res.text()}`);
+      await host.fill("#prompt", prompt);
+      await host.press("#prompt", "Enter");
     }
-    await until("the page as it is at the start", async () => (await history()).filter(({ t }) => t === "put").length === BEFORE.length);
+    await until("the page as it is at the start", async () => (await history()).filter(({ t }) => t === "put").length === BEFORE.length, 60_000);
+    say(`${BEFORE.length} pieces are live`);
+    await host.context().close();
     const typist = await enter("typist", filmed, { viewport: SIZE }), others = new Map();
     for (const [i, { who }] of CHANGES.entries()) others.set(who, await enter(who, crowd[i % crowd.length], { viewport: SMALL, reducedMotion: "reduce" }));
     const everyone = [typist, ...others.values()];

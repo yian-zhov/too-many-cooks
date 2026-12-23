@@ -2,6 +2,7 @@
 // The server must run with DEMO=1. Each thrower holds a finger down: 8 reactions a second, sent as often as the server
 // allows. PROMPTS is how many prompts a second go out meanwhile (default 2), so that there is progress to be late.
 import { Agent, request } from "node:http";
+import { createPlayer, mineOf, stagesOf } from "./player.mjs";
 
 const [viewers = 2000, throwers = viewers, seconds = 20] = process.argv.slice(2).map(Number);
 const base = process.env.SHELL_ORIGIN ?? "http://localhost:4747", PROMPTS = Number(process.env.PROMPTS ?? 2);
@@ -14,11 +15,13 @@ const near = (list, part) => Math.round(list.toSorted((a, b) => a - b)[Math.floo
 
 let measuring = false, bytes = 0, reactBytes = 0, reactFrames = 0, reactions = 0;
 const gaps = { progress: [], reactions: [] }, streams = [];
+// Those who are read are also those who send prompts, and answer the questions about them.
+const cooks = Array.from({ length: Math.min(SAMPLE, viewers) }, (_, i) => createPlayer({ tab: `tab-${i}`, post: (path, body) => post(path, i, body) }));
 
 // Only a sample is read, or this program would be what is being measured. The others count bytes.
 function watch(i) {
   return new Promise((ready, fail) => {
-    const req = request(`${base}/events?me=crowd-${i}`, (res) => {
+    const req = request(`${base}/events?me=crowd-${i}&tab=tab-${i}`, (res) => {
       streams.push(res);
       const last = {};
       let tail = "";
@@ -28,6 +31,8 @@ function watch(i) {
         const blocks = (tail + chunk.toString("latin1")).split("\n\n");
         tail = blocks.pop();
         for (const block of blocks) {
+          const mine = mineOf(block);
+          if (mine) cooks[i].onMine(mine);
           const kind = block.startsWith("event: react") ? "reactions" : block.startsWith("data:") ? "progress" : null;
           if (!kind) continue;
           const now = performance.now();
@@ -52,7 +57,7 @@ function post(path, who, body) {
       let answer = "";
       res.on("data", (d) => { answer += d; }).on("end", () => {
         if (measuring && path === "/react") { codes[res.statusCode] = (codes[res.statusCode] ?? 0) + 1; slowest.push(performance.now() - began); }
-        done(JSON.parse(answer));
+        done({ status: res.statusCode, json: async () => JSON.parse(answer) });
       });
     });
     req.on("error", fail).end(text);
@@ -66,12 +71,12 @@ async function hold(i) {
   while (going) {
     const began = performance.now(), many = Math.max(1, Math.round((EACH_SECOND * wait) / 1000));
     const hits = Array.from({ length: many }, () => [KINDS[Math.floor(Math.random() * KINDS.length)], Math.round(Math.random() * 1000) / 10, Math.round(Math.random() * 1000) / 10]);
-    ({ wait } = await post("/react", i, { page: "home", hits }));
+    ({ wait } = await (await post("/react", i, { page: "home", hits })).json());
     await pause(wait - (performance.now() - began));
   }
 }
 async function ask() {
-  for (let n = 0; going && PROMPTS; n++) { await post("/prompt", n % viewers, { prompt: ["来一只猫", "加个时钟", "下雨", "一堆球"][n % 4] }); await pause(1000 / PROMPTS); }
+  for (let n = 0; going && PROMPTS; n++) { await cooks[n % cooks.length].prompt(["来一只猫", "加个时钟", "下雨", "一堆球"][n % 4]); await pause(1000 / PROMPTS); }
 }
 
 for (let i = 0; i < viewers; i += 100) await Promise.all(Array.from({ length: Math.min(100, viewers - i) }, (_, k) => watch(i + k)));
@@ -88,8 +93,10 @@ console.log(JSON.stringify({
   progressGapMs: about(gaps.progress), reactionsGapMs: about(gaps.reactions),
   eachViewer: { allKBs: +(bytes / 1000 / s / viewers).toFixed(2), reactionsKBs: +(reactBytes / 1000 / s / sampled).toFixed(2), reactionFramesPerSecond: +(reactFrames / s / sampled).toFixed(1), reactionsSeenPerSecond: Math.round(reactions / s / sampled) },
   thisToolCpuPercent: Math.round((user + system) / 1e4 / s),
+  prompts: stagesOf(cooks),
 }, null, 1));
 going = false;
 await Promise.all(all);
 for (const res of streams) res.destroy();
 agent.destroy();
+process.exit(); // What is not done yet would be asked for again and again.

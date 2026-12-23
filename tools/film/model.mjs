@@ -5,10 +5,11 @@ import { delta, ending, plan, promptOf, stepOf } from "../../test/fake-model.mjs
 const PLAN_MS = 350, WRITE_MS = 1_100, PARTS = 12;
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Resolves to { url, requests }, where `requests` counts the calls.
+// Resolves to { url, seen }, where `seen.requests` counts the calls. A page of any origin may ask it.
 export async function startModel(script) {
   const seen = { requests: 0, unknown: [] };
   const server = createServer(async (req, res) => {
+    res.setHeader("access-control-allow-origin", "*");
     let text = "";
     for await (const chunk of req.setEncoding("utf8")) text += chunk;
     const body = JSON.parse(text), asked = promptOf(body), one = script.find(({ prompt }) => asked.includes(prompt));
