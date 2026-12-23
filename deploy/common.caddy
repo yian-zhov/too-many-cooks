@@ -18,7 +18,7 @@
 		zone shared {
 			match {
 				method POST
-				path /key /report
+				path /key-ticket /report
 			}
 			key {client_ip}
 			ipv6_prefix 64

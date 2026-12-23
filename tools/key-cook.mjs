@@ -1,4 +1,4 @@
-// The cook with a key of its own, for the eval. On the site it is there only until the players' browsers ask the providers themselves.
+// The cook with a key of its own, for the eval only. On the site the players' browsers ask the providers, see server/remote-cook.mjs.
 import { bearer, cutOff, httpError, ModelError, readAnswer } from "../public/provider-stream.js";
 import { checkOf, choiceOf } from "../server/menu.mjs";
 import { priced } from "../server/prices.mjs";

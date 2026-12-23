@@ -403,7 +403,7 @@ This is so for any version from before pieces could be moved: it stops at the st
 | What | At most |
 | --- | --- |
 | Prompts, stickers and translations together | 120 a minute |
-| Reports | 30 a minute |
+| Key checks and reports together | 30 a minute |
 | Logins at `/admin` | 10 a minute |
 | Opening tunnels to the providers, `/wire/`, also for key checks | 240 a minute |
 | Fetching questions and bringing answers, `/take` and `/answer` | 300 in 10 seconds |

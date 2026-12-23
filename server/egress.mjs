@@ -1,5 +1,5 @@
 // The only way out for the server's container: a proxy that opens tunnels to the model providers and to nothing else.
-// It cannot read what goes through them, because the server speaks TLS with the provider itself.
+// It cannot read what goes through them, because the players' browsers speak TLS with the provider themselves.
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
