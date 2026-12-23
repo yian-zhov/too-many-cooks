@@ -122,6 +122,7 @@ Libraries, for the browser script. Never import or load them another way. Everyt
 - every(ms, fn), at least 100 ms apart, at most 8 at a time; it returns a function that stops it. on("join", (who) => {}) and on("leave", (who) => {}) for people on this page.
 - random() from 0 to 1, random(n) for a whole number below n, now() in ms, log(...).
 - Only server code can write keys that start with "_", so keep scores and rounds there, such as "_score". Everybody can read all of shared: a secret stays in a variable.
+- Everybody can read this code too. Make every secret with random() while it runs, and never write one into the code: no password, answer or hidden number as a constant.
 - Variables are lost when the server restarts. Read what must last from shared at the top, and expect it to be missing.
 - One run may take 50 ms and 100 writes. Code that hangs or throws at the start is taken down.
 Example: <script type="server">let secret = random(100); handle("guess", (who, n) => { if (n !== secret) return n < secret ? "higher" : "lower"; shared.add("_wins-" + who, 1); secret = random(100); return "yes"; });</script>

@@ -94,3 +94,9 @@ test("a past is what happened to this piece since it was made, and what this vis
   assert.deepEqual(past.visitor.map((p) => p.prompt), ["faster", "jump", "a cat", "a dog", "clear the shop"], "the newest five");
   assert.equal(JSON.stringify(past).includes("ann"), false);
 });
+
+test("the model is told that server code is public, and its example makes the secret at run time", () => {
+  assert.match(SYSTEM, /^- Everybody can read this code too\. Make every secret with random\(\) while it runs, and never write one into the code/m);
+  const [, example] = /^Example: <script type="server">(.*)<\/script>$/m.exec(SYSTEM);
+  assert.match(example, /^let secret = random\(100\);/);
+});
