@@ -90,7 +90,7 @@ The first button at the top lists the pages, with the people on each, and opens 
 
 A page that is open connects again by itself, also after the server was down. It waits between one second and four, by chance, and the upper limit doubles with each try up to 30 seconds, so that a crowd does not come back all at once. When the tab comes back into view or the network returns, it tries at once. Until there is news again, the header says that the connection is lost, in place of the number of people. Then what the server says holds: pieces that have not changed keep running, and what is being typed stays. What happened meanwhile is in the list of changes and is not announced. Prompts that were not done when the server stopped are lost, but their text is not: the first tab the player looks at puts it back into the field, one prompt after the other, if it is less than half an hour old.
 
-A connection can also be dead without anybody being told. So the server sends the event `beat` on `/events` every 10 seconds, and a page that hears nothing for 30 seconds after its last news connects again. A proxy in front of the server must not buffer `/events`, or the news and the beats do not arrive in time.
+A connection can also be dead without anybody being told. So the server sends the event `beat` on `/events` every 10 seconds, and a page that hears nothing for 30 seconds, neither news nor a beat, connects again. Before a message of more than 16 KB a beat says how many bytes are coming, and the page waits one second longer for each 1,000 of them, so a slow line is not taken for a dead one. A proxy in front of the server must not buffer `/events`, or the news and the beats do not arrive in time.
 
 ### When the site is upgraded
 

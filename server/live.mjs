@@ -15,6 +15,10 @@ export const RECENT = 40; // changes in the list a newcomer gets
 const PROGRESS_TICKS = 2, PREVIEW_TICKS = 4;
 const COUNT_TICKS = 10; // People come and go all the time, so they are counted at most this often.
 const PREVIEWS = 3; // on one page
+// Every viewer hears a beat once in 10 seconds, also when there is no news: public/stream.js takes a longer silence for a dead line. Its data is
+// how many bytes the message after it has on the line, if that is a big one, which may take a slow line longer than that.
+export const BEAT_TICKS = 100, BIG = 16 * 1024;
+const beatFor = (coming) => `event: beat\ndata: ${coming}\n\n`;
 
 const isWriting = (j) => j.stage === "writing";
 const TAIL = 90, SPARKS = 12; // characters of its code beside my own prompt, and those that fly off a comet
@@ -49,7 +53,7 @@ function changedJobs(had, now) {
 // `askOf(jobId)` is the question a job waits with, as { n, step } or null, for the tabs of its author, and `boot` names this start of the
 // server, so that they know when their prompts are lost. Without a cook that asks there are neither.
 export function createLive({ build, world, kitchen, data, history, visit, reactions, goneStickers = () => [], askOf = () => undefined, boot }) {
-  const viewers = new Map(); // response -> { id, page, gzip, view, rev, mine, blocked, seen, credit }
+  const viewers = new Map(); // response -> { id, page, gzip, view, rev, mine, blocked, seen, credit, beat }
 
   let ticks = 0, written = new Map(); // job id -> { chars, tail, html }, as far as viewers know
   let views = new Map(); // page -> the newest view of it
@@ -58,7 +62,9 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
 
   const press = createPress();
   function write(res, v, bytes) {
-    if (res.write(v.gzip ? press(bytes) : bytes)) return;
+    const seal = v.gzip ? press : (plain) => plain, sent = seal(bytes), size = Buffer.byteLength(sent);
+    if (size > BIG) res.write(seal(beatFor(size)));
+    if (res.write(sent)) return;
     v.blocked = true;
     res.once("drain", () => { v.blocked = false; });
   }
@@ -67,7 +73,7 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
   // finds it there when it starts. `gzip` is what the response's header says.
   function join(res, id, page, gzip = false) {
     const news = data.since(-1, page);
-    const v = { id, page, gzip, view: NOTHING, rev: null, mine: null, blocked: false, seen: news.v, credit: 0 };
+    const v = { id, page, gzip, view: NOTHING, rev: null, mine: null, blocked: false, seen: news.v, credit: 0, beat: ticks };
     viewers.set(res, v);
     moved = true;
     if (gzip) res.write(GZIP_START);
@@ -202,6 +208,7 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
     };
     for (const [res, v] of viewers) {
       if (v.blocked) continue; // A slow phone skips frames, then catches up from the current state.
+      if (ticks - v.beat >= BEAT_TICKS) { v.beat = ticks; write(res, v, beatFor(0)); }
       sendView(res, v);
       if (!v.blocked) sendMine(res, v, mineOf(v.id));
       if (v.blocked) continue;

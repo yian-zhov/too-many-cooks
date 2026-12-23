@@ -1,11 +1,12 @@
 // The real main page script, when its stream of news is cut off and comes back.
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { applyFrame } from "../public/shared-hub.js";
 import { menuFor, PROVIDERS } from "../server/menu.mjs";
 import { wordsFor } from "../server/language.mjs";
 import { openBrowser } from "./fake-dom.mjs";
 
+mock.timers.enable({ apis: ["setTimeout"] }); // Once for all: the page has a timer that outlives a test.
 const words = wordsFor("en");
 const browser = await openBrowser({ words, menu: { demo: true, providers: menuFor(PROVIDERS) }, answer: async () => new Response("{}") });
 const { $, page, sources } = browser;
@@ -28,9 +29,8 @@ send("shared", FIRST);
 state({ pieces: [piece("cat", 2), piece("hat", 1)], news: [change(1, { name: "hat" }), change(2)], pages: [["home", 1], ["shop", 0]] });
 page.dispatchEvent(Object.assign(new Event("message"), { source: stage, data: { ready: true } }));
 
-// Time stands still in here, and chance is what the test says.
+// Chance is what the test says.
 function hold(t, chance = 1 - 1e-9) {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(Math, "random", () => chance);
 }
 // Ends an outage, whatever a test has left.
@@ -44,7 +44,7 @@ test("a stream that was refused is opened again, one at a time, and the visitor 
   hold(c);
   const { length } = sources;
   fail();
-  c.mock.timers.tick(60_000);
+  mock.timers.tick(60_000);
   assert.equal(sources.length, length + 1, "one try, which has not been answered yet");
   assert.equal(live(), 1);
   assert.equal(source().url, sources[0].url);
@@ -59,7 +59,7 @@ test("each wait may be longer than the last, up to a limit, and nobody waits jus
     const { length } = sources;
     fail();
     let ms = 0;
-    for (; sources.length === length && ms < 100_000; ms += 100) c.mock.timers.tick(100);
+    for (; sources.length === length && ms < 100_000; ms += 100) mock.timers.tick(100);
     return ms;
   });
   assert.deepEqual(waits(6), [4000, 8000, 16_000, 30_000, 30_000, 30_000]);
@@ -69,6 +69,40 @@ test("each wait may be longer than the last, up to a limit, and nobody waits jus
   assert.deepEqual(waits(1), [15_500]);
   comeBack();
   assert.deepEqual(waits(1), [2500], "it starts over once there was news");
+  comeBack();
+});
+
+test("a stream that dies without a word is opened again, and one that only has no news is left alone", (c) => {
+  hold(c);
+  comeBack();
+  const { length } = sources;
+  for (let i = 0; i < 20; i++) { mock.timers.tick(10_000); send("beat", 0); }
+  assert.deepEqual([sources.length, $("cut-off").hidden], [length, true], "it has no news");
+  mock.timers.tick(29_000);
+  assert.deepEqual([sources.length, $("cut-off").hidden], [length, true]);
+  mock.timers.tick(1000);
+  assert.deepEqual([live(), $("cut-off").hidden], [0, false], "the visitor sees that it is gone");
+  mock.timers.tick(4000);
+  assert.deepEqual([sources.length, live()], [length + 1, 1]);
+  mock.timers.tick(300_000);
+  assert.equal(sources.length, length + 1, "what is on its way may take long");
+  comeBack();
+});
+
+test("on a slow line a big message may take its time, and whatever arrives is a sign of life", (c) => {
+  hold(c);
+  comeBack();
+  const { length } = sources, stays = (ms) => { mock.timers.tick(ms); assert.deepEqual([sources.length, $("cut-off").hidden], [length, true]); };
+  for (const [event, news] of [["shared", { set: [] }], ["mine", { jobs: [] }], ["react", []], ["stickers", []]]) { stays(29_000); source().dispatchEvent(new MessageEvent(event, { data: JSON.stringify(news) })); }
+  send("beat", 200_000);
+  stays(229_000);
+  mock.timers.tick(1000);
+  assert.equal(live(), 0, "but not forever");
+  comeBack();
+  send("beat", 200_000);
+  send("shared", { set: [] });
+  mock.timers.tick(30_000);
+  assert.equal(live(), 0, "once it is there, the usual limit holds");
   comeBack();
 });
 
@@ -87,7 +121,7 @@ test("coming back to the tab or to the net tries at once, and only when the stre
   assert.equal(sources.length, length + 1, "one is on its way");
   fail(); online();
   assert.equal(sources.length, length + 2);
-  c.mock.timers.tick(100_000);
+  mock.timers.tick(100_000);
   assert.deepEqual([sources.length, live()], [length + 2, 1], "the wait is over too");
   comeBack();
 });
@@ -98,10 +132,10 @@ test("a page that is visited while the stream is gone is asked for at once, and 
   location.pathname = "/p/shop";
   page.dispatchEvent(new Event("popstate"));
   assert.match(source().url, /page=shop$/);
-  c.mock.timers.tick(100_000);
+  mock.timers.tick(100_000);
   assert.equal(live(), 1);
   fail();
-  c.mock.timers.tick(100_000);
+  mock.timers.tick(100_000);
   assert.match(source().url, /page=shop$/);
   location.pathname = "/";
   page.dispatchEvent(new Event("popstate"));
@@ -116,7 +150,7 @@ test("the new snapshot holds, old news is not told again, and what has not chang
   const before = { frames: frames.length, tags: $("spots").children.length, notes: $("taken").children.length, log: $("log").children.length };
   assert.equal(before.notes, 1);
   fail();
-  c.mock.timers.tick(60_000);
+  mock.timers.tick(60_000);
   stage.heard.length = 0;
   send("shared", { rooms: [], set: [["home/cat", "score", { ann: 1 }], ["home/cat", "new", 7]] });
   assert.equal(sharedNews().length, 0, "it waits for its page");
@@ -144,7 +178,7 @@ test("the new snapshot holds, old news is not told again, and what has not chang
 test("with nothing new in the data, the stage hears nothing of it", (c) => {
   hold(c);
   fail();
-  c.mock.timers.tick(60_000);
+  mock.timers.tick(60_000);
   stage.heard.length = 0;
   send("shared", { rooms: [], set: [["home/cat", "new", 7], ["home/cat", "score", { ann: 1 }]] });
   state({ pieces: [piece("cat", 4), piece("hat", 1)], news: [change(3), change(4)] });
@@ -159,7 +193,7 @@ test("a change of mine that is sent again does not wipe the note that I have los
   send("mine", { jobs: [], taken: [{ rev: 5, t: "put", page: "home", name: "cat", prompt: "over yours" }] });
   assert.equal(noted(), true);
   fail();
-  c.mock.timers.tick(60_000);
+  mock.timers.tick(60_000);
   send("shared", { rooms: [] });
   state({ pieces: [piece("cat", 6)], news: [change(5), change(6)] });
   assert.equal(noted(), true);

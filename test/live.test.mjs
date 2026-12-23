@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createLive, RECENT, SITE_BYTES } from "../server/live.mjs";
-import { createGunzip } from "node:zlib";
+import { BEAT_TICKS, BIG, createLive, RECENT, SITE_BYTES } from "../server/live.mjs";
+import { randomBytes } from "node:crypto";
+import { constants, createGunzip, inflateRawSync } from "node:zlib";
 import { createReactions } from "../server/reactions.mjs";
 import { createShared } from "../server/shared.mjs";
 import { createWorld } from "../server/world.mjs";
@@ -67,6 +68,42 @@ test("a slow viewer skips frames, then gets only the newest value", () => {
   live.tick();
   assert.equal(shared(slow).length, 1);
   assert.equal(rooms(slow).get("home/p").get("k"), 20);
+});
+
+test("everyone hears that the line is alive, and a slow viewer as soon as there is room", () => {
+  const { live, room: [slow, fast] } = setup(2), beats = (res) => res.got.filter((text) => text.startsWith("event: beat\n")).length;
+  const pass = (ticks) => { for (let i = 0; i < ticks; i++) live.tick(); };
+  pass(BEAT_TICKS - 1);
+  assert.deepEqual([beats(slow), beats(fast)], [0, 0]);
+  slow.full = true;
+  pass(1);
+  assert.deepEqual([beats(slow), beats(fast)], [1, 1]);
+  pass(BEAT_TICKS * 3);
+  assert.deepEqual([beats(slow), beats(fast)], [1, 4]);
+  slow.full = false;
+  slow.emit("drain");
+  pass(2);
+  assert.deepEqual([beats(slow), beats(fast)], [2, 4], "one, not all that it missed");
+});
+
+test("the size of a big message on the line is told before it, and that of a small one is not", () => {
+  const { world, live, data } = setup(0), plain = [], small = [];
+  const res = (got) => Object.assign(new EventEmitter(), { write: (bytes) => got.push(Buffer.from(bytes)) });
+  live.join(res(plain), "a", "home");
+  live.join(res(small), "b", "home", true);
+  live.tick();
+  for (const got of [plain, small]) got.length = 0;
+  const html = randomBytes(BIG).toString("base64");
+  world.land({ action: "put", page: "home", target: "cat", prop: "all", box: [0, 0, 9, 9], html, author: "a", prompt: "p", jobId: "j" });
+  live.tick();
+  const told = (bytes) => Number(/^event: beat\ndata: (\d+)\n\n$/.exec(bytes)?.[1]);
+  assert.equal(told(plain[0]), plain[1].length);
+  assert.equal(told(inflateRawSync(small[0], { finishFlush: constants.Z_SYNC_FLUSH })), small[1].length);
+  assert.ok(small[1].length > BIG && small[1].length < plain[1].length);
+  data.write("a", ["home/cat", "set", "k", "1"]);
+  plain.length = 0;
+  live.tick();
+  assert.deepEqual(plain.filter((bytes) => !Number.isNaN(told(bytes))), []);
 });
 
 test("the list of changes is sent once and then only added to", () => {

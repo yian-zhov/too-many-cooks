@@ -113,7 +113,13 @@ export async function openBrowser({ words, menu, answer, path = "/", shared = nu
   Object.defineProperty(document, "activeElement", { get: () => El.focused });
   const page = new EventTarget(), location = { pathname: path, origin: "http://localhost", reload() { browser.reloads++; } };
   const browser = { $: (id) => byId.get(id), page, storage: new Storage(), session, reloads: 0, requests: [], sources: [], beats: [], copied: [], location, gesture: { isActive: false } };
+  const { setTimeout } = globalThis;
   const globals = {
+    setTimeout(run, ms, ...more) { // The page waits long for some things. A test that is over does not.
+      const timer = setTimeout(run, ms, ...more);
+      if (ms >= 30_000) timer.unref?.();
+      return timer;
+    },
     document, location, history: { pushState: (_, __, path) => { location.pathname = path; }, replaceState: (_, __, path) => { location.pathname = path; } }, navigator: { userActivation: browser.gesture, clipboard: { writeText: async (text) => { browser.copied.push(text); } } }, localStorage: browser.storage, sessionStorage: session, innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
     addEventListener: page.addEventListener.bind(page), matchMedia: () => ({ matches: true, addEventListener() {} }),
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, setInterval: (beat) => browser.beats.push(beat), // A test calls them itself.
