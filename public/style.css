@@ -281,6 +281,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:3;stroke-l
 #latest{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#a5a5b0}
 #feed[open] #latest{visibility:hidden}
 #scroll{max-height:min(56dvh,calc(100dvh - 150px));overflow-y:auto;overscroll-behavior:contain;padding:0 8px 8px;scrollbar-width:thin;scrollbar-color:#55555f transparent}
+#feed-note{margin:0;padding:2px 10px 8px;font-size:12px;line-height:1.5;color:#a5a5b0}
 #feed ol{list-style:none;margin:0;padding:0}
 #feed li{position:relative;border-radius:14px;animation:drop .3s cubic-bezier(.2,.9,.3,1)}
 #log li{content-visibility:auto;contain-intrinsic-size:auto 88px}

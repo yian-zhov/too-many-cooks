@@ -67,7 +67,7 @@ test("a crowd's piece name cannot reorder or break the sentence around it", () =
 test("the first page is already in the viewer's language", () => {
   const page = renderPage(template, wordsFor("ar-EG,ar;q=0.9"));
   assert.match(page, /<html lang="ar" dir="rtl">/);
-  for (const key of ["title", "hello", "replay", "feed"]) assert.ok(page.includes(`>${TABLES.ar[key]}<`), key);
+  for (const key of ["title", "hello", "replay", "feed", "feed-note"]) assert.ok(page.includes(`>${TABLES.ar[key]}<`), key);
   assert.ok(page.includes(`placeholder="${TABLES.ar.ask}"`) && page.includes(`aria-label="${TABLES.ar.send}"`));
   assert.equal(/__WORDS__|undefined/.test(page), false);
   const [, inline] = page.match(/<script id="words" type="application\/json">(.*?)<\/script>/s);
