@@ -1,0 +1,21 @@
+# The near end of the tunnel. TLS is between the site and Gemini, so the other machine passes on what it cannot read.
+Host *
+	LocalForward gemini-way:3129 generativelanguage.googleapis.com:443
+	SessionType none
+	ExitOnForwardFailure yes
+	ServerAliveInterval 15
+	ServerAliveCountMax 3
+	ConnectTimeout 15
+
+	IdentityFile /run/secrets/tunnel_key
+	IdentitiesOnly yes
+	PreferredAuthentications publickey
+	BatchMode yes
+
+	# Only the host key in this file is good, under this name, whatever address the machine has.
+	UserKnownHostsFile /run/secrets/tunnel_known_hosts
+	GlobalKnownHostsFile /dev/null
+	HostKeyAlias far-machine
+	HostKeyAlgorithms ssh-ed25519
+	StrictHostKeyChecking yes
+	UpdateHostKeys no

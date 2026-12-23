@@ -1,0 +1,40 @@
+# Goes on top of ../../compose.yaml when Gemini refuses the country this machine is in: what is for Gemini leaves from another
+# machine of yours, through ssh. How to use it: docs/deploy.md, "When a provider refuses your server's country"
+services:
+  egress:
+    environment:
+      EGRESS_WAYS: gemini=gemini-way:3129
+    networks: [way]
+
+  # Holds the ssh connection. When it breaks, ssh ends and Docker starts it again.
+  tunnel:
+    build: ./deploy/through-ssh
+    image: too-many-cooks-tunnel
+    command: ["-p", "${TUNNEL_PORT:-22}", "-l", "${TUNNEL_USER:-cooks-tunnel}", "${TUNNEL_HOST:?set it in .env}"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets: [tunnel_key, tunnel_known_hosts]
+    networks:
+      # The tunnel's near end is on this name only, so nobody but "egress" can get to it.
+      way: { aliases: [gemini-way] }
+      far:
+    mem_limit: 64m
+    pids_limit: 20
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  # Only "egress" and "tunnel". No way to the internet, and none to the host itself.
+  way:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  far: # Only "tunnel", to reach the other machine.
+
+secrets:
+  tunnel_key: { file: ./secrets/tunnel_key }
+  tunnel_known_hosts: { file: ./secrets/tunnel_known_hosts }

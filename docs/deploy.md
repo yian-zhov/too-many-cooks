@@ -3,6 +3,7 @@
 - [Try it on your own computer](#try-it-on-your-own-computer): three minutes, no domain, no key
 - [Put it on the internet](#put-it-on-the-internet)
 - [Behind a reverse proxy you already have](#behind-a-reverse-proxy-you-already-have)
+- [When a provider refuses your server's country](#when-a-provider-refuses-your-servers-country)
 - [Settings](#settings)
 - [The site's data](#the-sites-data): backup, restore, upgrade, going back
 - [Security](#security)
@@ -179,6 +180,59 @@ Your proxy's own log may hold a visitor's private id, which is part of the addre
 
 Only Caddy has been tried as the proxy in front.
 
+## When a provider refuses your server's country
+
+Google answers `User location is not supported for the API use` to a server in some places, whoever's key it is. If you have another Linux machine in a country that Google serves, what is for Gemini can leave from there. Everything else stays as it is, and without this section nothing changes.
+
+`egress` hands the connections for Gemini to one more container, `tunnel`, which holds an ssh connection to the other machine. That machine opens the connection to Google. It installs nothing and opens no new port, and it cannot read what passes, because TLS is between the site and Google. If the tunnel is down, Gemini fails with an error and is never reached directly; other providers go on.
+
+**On the other machine**, as root. It needs OpenSSH 8.2 or later, and `/etc/ssh/sshd_config` must include `sshd_config.d/*.conf`, as on Debian and Ubuntu.
+
+1. A user that cannot log in: `useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin cooks-tunnel`
+2. Copy `deploy/through-ssh/sshd.conf` to `/etc/ssh/sshd_config.d/cooks-tunnel.conf`. It lets this user open connections to Gemini and do nothing else.
+3. Print the machine's host key, for the site's `tunnel_known_hosts`: `cut -d ' ' -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub`
+
+**On the site's machine**, in the project's folder:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C cooks-tunnel -f secrets/tunnel_key
+```
+
+Write `secrets/tunnel_known_hosts` with an editor: one line, the word `far-machine`, a space, and the host key from step 3. Take the key from the machine itself and not from `ssh-keyscan`, which believes whoever answers. Then:
+
+```sh
+chmod 444 secrets/tunnel_key secrets/tunnel_known_hosts
+```
+
+**On the other machine** again:
+
+4. Write `/etc/ssh/cooks-tunnel.keys`, one line. Put in the address your site's machine has on the internet, and the content of `secrets/tunnel_key.pub`:
+
+```
+from="203.0.113.5",restrict,port-forwarding,permitopen="generativelanguage.googleapis.com:443" ssh-ed25519 AAAA... cooks-tunnel
+```
+
+5. `chmod 644 /etc/ssh/cooks-tunnel.keys`, then `sshd -t`. Only if that says nothing: `systemctl reload ssh`. Connections that are open stay open.
+
+**On the site's machine** again: add these lines to `.env`. If there is a `COMPOSE_FILE` already, add the last part to it instead.
+
+```sh
+COMPOSE_FILE=compose.yaml:deploy/through-ssh/compose.yaml
+TUNNEL_HOST=198.51.100.7
+```
+
+`TUNNEL_PORT` and `TUNNEL_USER` are needed only if they are not `22` and `cooks-tunnel`. Then:
+
+```sh
+docker compose build tunnel
+docker compose up -d
+docker compose logs egress tunnel
+```
+
+`egress` must say `generativelanguage.googleapis.com:443 through gemini-way:3129`, and `tunnel` must say nothing. Check a Gemini key on the page.
+
+To go back, take the part out of `COMPOSE_FILE`, then `docker compose up -d --remove-orphans`. On the other machine, delete the two files, run `sshd -t` and `systemctl reload ssh`, and then `userdel cooks-tunnel`. Do this also before you go back to a version of the project that has no `deploy/through-ssh`.
+
 ## Settings
 
 ### In `.env`
@@ -190,6 +244,7 @@ Only Caddy has been tried as the proxy in front.
 | `ACME_EMAIL` | yes | The certificate authority gets this address |
 | `DEMO` | no | `1` lets the demo cook answer. Delete the line for real models; any other value means the same as no line |
 | `BURNERS` | no | How many prompts are cooked at once. Without it, 6 |
+| `TUNNEL_HOST`, `TUNNEL_PORT`, `TUNNEL_USER` | no | See [When a provider refuses your server's country](#when-a-provider-refuses-your-servers-country) |
 
 After a change: `docker compose up -d`.
 
@@ -210,6 +265,7 @@ After a change: `docker compose up -d`.
 | `DEMO` | | from `.env` | See above |
 | `DEMO_PACE` | `1` | | How long the demo cook takes; smaller is faster |
 | `NODE_USE_ENV_PROXY`, `HTTPS_PROXY` | | `1`, `http://egress:3128` | Node's own settings: send requests to the providers through `egress`. Needs Node 22.21 or later |
+| `EGRESS_WAYS` | | | For `egress`: another way to a provider, such as `gemini=tunnel:3129`. Without it every provider is reached directly |
 
 ### The admin key
 
@@ -390,6 +446,7 @@ Look at the logs first: `docker compose logs --tail 50 app`, and the same for `c
 | `too many certificates` in Caddy's log | The authority's weekly limit. Wait, and do not delete the volume `caddy-data` |
 | The page opens, the stage stays empty | The stage's domain fails. Open `https://s1.YOUR-STAGE-DOMAIN/stage`: it must answer with an empty page and no certificate warning |
 | Checking a key ends with "The provider did not answer" | See `docker compose logs egress`. `refused` names an address that is not on the list; `no connection` means that the machine itself does not get there |
+| The same, and the line of `egress` says `through` | The tunnel. `docker compose logs tunnel` says why. `closed without a word` means that the other machine does not get to the provider |
 | Many people get 429 at once | They arrive under one address. Is there a proxy in front, such as Cloudflare's orange cloud, or an AAAA record? See step 1 |
 | POST requests get 403 `origin` | The page was opened under another name than `SHELL_DOMAIN` |
 | Open pages still say "Connection lost" after a restart | They try again by themselves, at most 30 seconds apart. If many share one address, some have to wait longer, because Caddy lets each address open 60 streams a minute |
