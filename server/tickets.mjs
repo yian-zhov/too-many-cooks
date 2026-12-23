@@ -46,9 +46,10 @@ export function createTickets({ now = Date.now, random = randomBytes } = {}) {
   return {
     // `most` is how many characters the answer may have. `onText(text)` gets each new part of it. `onOver` is called once, unless the ticket is
     // revoked: with { why: "answered", usage, error }, { why: "long" } or { why: "late" }. Without the last three it is good for a tunnel only.
-    give({ author, tab, job, step, provider, limitMs, most = 0, onText = () => {}, onOver = () => {} }) {
+    // `size` says how much may come through its tunnel: a name in MAX_DOWN of server/wire.mjs. Without it there is no tunnel.
+    give({ author, tab, job, step, size = null, provider, limitMs, most = 0, onText = () => {}, onOver = () => {} }) {
       const ticket = random(TICKET_BYTES).toString("base64url");
-      open.set(ticket, { author, tab, job, step, provider, most, onText, onOver, until: now() + limitMs, at: 0, openedAt: null, closedAt: null, over: new AbortController() });
+      open.set(ticket, { author, tab, job, step, size, provider, most, onText, onOver, until: now() + limitMs, at: 0, openedAt: null, closedAt: null, over: new AbortController() });
       return ticket;
     },
 
@@ -79,13 +80,17 @@ export function createTickets({ now = Date.now, random = randomBytes } = {}) {
       return { is: "ok", at: all };
     },
 
-    // The one tunnel of a ticket: { author, tab, job, step, signal, close }, or null. `signal` says that it has to close, `close()` that it has.
+    // Whose ticket it is, or null if it does not count.
+    authorOf: (ticket) => find(ticket)?.author ?? null,
+
+    // The one tunnel of a ticket: { author, tab, job, step, size, leftMs, signal, close }, or null. `signal` says that it has to close,
+    // `close()` that it has. It may stay open for `leftMs`.
     open(ticket, provider) {
       const one = find(ticket);
       if (!one || one.provider !== provider || one.openedAt !== null) return null;
       open.set(ticket, { ...one, openedAt: now() });
       const close = () => { if (open.has(ticket)) open.set(ticket, { ...open.get(ticket), closedAt: now() }); };
-      return { author: one.author, tab: one.tab, job: one.job, step: one.step, signal: one.over.signal, close };
+      return { author: one.author, tab: one.tab, job: one.job, step: one.step, size: one.size, leftMs: one.until - now(), signal: one.over.signal, close };
     },
 
     // When the tunnel of a ticket was opened and closed, or null if the ticket is over.

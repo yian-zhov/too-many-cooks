@@ -43,7 +43,7 @@ const lostLine = () => Object.assign(new Error("the tunnel broke"), { kind: "los
 
 // `tick()` has to be called now and then, like that of the tickets.
 export function createRemoteCooks({ tickets, now = Date.now }) {
-  const waiting = new Map(); // job id -> { jobId, author, n, step, provider, body, most, askedAt, until, inbox, tab, takenAt, ticket }
+  const waiting = new Map(); // job id -> { jobId, author, n, step, size, provider, body, most, askedAt, until, inbox, tab, takenAt, ticket }
 
   // Takes a question off the board. What its ticket was good for ends here.
   function drop(ask) {
@@ -64,9 +64,9 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
   }
 
   // Puts up a question and yields its answer. If `signal` aborts, or the reader has had enough, the question is off at once.
-  async function* asking({ jobId, author, n, step, provider, choice, body, limitMs, most, signal, onUsage }) {
+  async function* asking({ jobId, author, n, step, size, provider, choice, body, most, signal, onUsage }) {
     signal.throwIfAborted();
-    const ask = { jobId, author, n, step, provider, body, most, askedAt: now(), until: now() + limitMs, inbox: createInbox(), tab: null, takenAt: null, ticket: null };
+    const ask = { jobId, author, n, step, size, provider, body, most, askedAt: now(), until: now() + LIMITS_MS[size], inbox: createInbox(), tab: null, takenAt: null, ticket: null };
     const stop = () => { drop(ask); ask.inbox.close({ error: signal.reason }); };
     signal.addEventListener("abort", stop, { once: true });
     waiting.set(jobId, ask);
@@ -86,16 +86,16 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
     cookFor({ author, provider, model }) {
       const { choice } = choiceOf(provider, model), questions = createQuestions({ provider, model });
       let n = 0;
-      const ask = (step, limitMs, question, { signal, onUsage, renew = () => ({}), ...order }) => asking({
-        jobId: order.jobId, author, n: ++n, step, provider, choice, limitMs, most: step === "plan" ? ANSWER_CHARS.plan : ANSWER_CHARS.write, signal, onUsage, body: () => question({ ...order, ...renew() }),
+      const ask = (step, size, question, { signal, onUsage, renew = () => ({}), ...order }) => asking({
+        jobId: order.jobId, author, n: ++n, step, size, provider, choice, most: step === "plan" ? ANSWER_CHARS.plan : ANSWER_CHARS.write, signal, onUsage, body: () => question({ ...order, ...renew() }),
       });
       return {
         async triage(order) {
           let text = "";
-          for await (const part of ask("plan", LIMITS_MS.plan, questions.triage, order)) text += part;
+          for await (const part of ask("plan", "plan", questions.triage, order)) text += part;
           return text;
         },
-        write: (order) => ask(order.fix ? "mend" : "write", order.plan.think ? LIMITS_MS.think : LIMITS_MS.write, questions.write, order),
+        write: (order) => ask(order.fix ? "mend" : "write", order.plan.think ? "think" : "write", questions.write, order),
       };
     },
 
@@ -119,8 +119,8 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
         return { is: "gone" };
       }
       if (ask.ticket) return { is: "ok", ticket: ask.ticket, provider: ask.provider, body: ask.body() };
-      const { jobId, step, provider, most, until, inbox } = ask, body = ask.body();
-      const ticket = tickets.give({ author, tab, job: jobId, step, provider, most, limitMs: until - now(), onText: inbox.push, onOver: (over) => settle(ask, over) });
+      const { jobId, step, size, provider, most, until, inbox } = ask, body = ask.body();
+      const ticket = tickets.give({ author, tab, job: jobId, step, size, provider, most, limitMs: until - now(), onText: inbox.push, onOver: (over) => settle(ask, over) });
       waiting.set(jobId, { ...ask, tab, takenAt: now(), ticket });
       return { is: "ok", ticket, provider, body };
     },

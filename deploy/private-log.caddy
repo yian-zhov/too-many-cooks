@@ -1,10 +1,11 @@
-# A visitor's private id is part of the address ("?me="). It does not belong in a log.
+# A visitor's private id is part of the address ("?me="), and so is what opens a tunnel ("?ticket="). They do not belong in a log.
 log {
 	format filter {
 		wrap json
 		fields {
 			request>uri query {
 				replace me hidden
+				replace ticket hidden
 			}
 			request>headers>Cookie delete
 		}

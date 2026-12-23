@@ -35,6 +35,27 @@
 			window 1m
 			events 10
 		}
+		# Tunnels to the model providers. Each step of a prompt opens one, or two if a browser tries again.
+		zone tunnels {
+			match {
+				path /wire/*
+			}
+			key {client_ip}
+			ipv6_prefix 64
+			window 1m
+			events 240
+		}
+		# Questions that are fetched and answers that are brought, about two a second for each prompt that is being written.
+		zone answers {
+			match {
+				method POST
+				path /take /answer
+			}
+			key {client_ip}
+			ipv6_prefix 64
+			window 10s
+			events 300
+		}
 		# Opening the stream of news. This limits how fast, not how many stay open.
 		zone streams {
 			match {

@@ -170,13 +170,14 @@ For a machine where something else, such as a Caddy or nginx of your own, alread
 6. **Your proxy:** send both domains to `127.0.0.1` and your `LOCAL_PORT`. `deploy/behind-a-proxy/site.caddy` is an example for Caddy.
 7. **Check:** steps [6](#6-check) and [7](#7-let-the-real-models-in) above.
 
-Three things your proxy must do:
+Four things your proxy must do:
 
 - **Say who the visitor is.** It must set `X-Forwarded-For` to the visitor's address and throw away what the visitor sent under that name. Caddy does this by itself. For nginx it is `proxy_set_header X-Forwarded-For $remote_addr;`. Otherwise the limits hit everyone together, or anyone can get around them.
 - **Keep the name.** The `Host` header must arrive as the visitor sent it. nginx needs `proxy_set_header Host $host;`.
 - **Pass on `/events` at once.** Caddy does; leave out `flush_interval -1`, because with it people who have left can still be counted as here. nginx needs `proxy_buffering off;` and a long `proxy_read_timeout`.
+- **Pass on WebSockets.** `/wire/` is one. Caddy does this by itself. nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` there, and a `proxy_read_timeout` of more than 30 seconds.
 
-Your proxy's own log may hold a visitor's private id, which is part of the address (`?me=`). Whoever has it can act as that visitor. A Caddy writes it down whenever somebody leaves, even without an access log. To keep it out, put what is in `deploy/private-log.caddy` among your Caddy's global options; it does not work inside a site.
+Your proxy's own log may hold a visitor's private id, which is part of the address (`?me=`), and the ticket of a tunnel (`?ticket=`). Whoever has the id can act as that visitor. A Caddy writes it down whenever somebody leaves, even without an access log. To keep it out, put what is in `deploy/private-log.caddy` among your Caddy's global options; it does not work inside a site.
 
 Only Caddy has been tried as the proxy in front.
 
@@ -266,6 +267,7 @@ After a change: `docker compose up -d`.
 | `TRUST_CLIENT_IP` | | `1` | Takes the visitor's address from the header `X-Client-IP`, which `deploy/common.caddy` sets to what Caddy knows. Without it the server would take everyone for one address. Never set it if visitors can reach the server without that Caddy |
 | `DEMO_PACE` | `1` | | How long the demo cook takes; smaller is faster |
 | `NODE_USE_ENV_PROXY`, `HTTPS_PROXY` | | `1`, `http://egress:3128` | Node's own settings: send requests to the providers through `egress`. Needs Node 22.21 or later |
+| `EGRESS` | | `egress:3128` | Where the tunnels of the players' browsers go out. Without it the server connects to the providers directly |
 | `EGRESS_WAYS` | | | For `egress`: another way to a provider, such as `gemini=tunnel:3129`. Without it every provider is reached directly |
 
 ### The admin key
@@ -391,6 +393,8 @@ This is so for any version from before pieces could be moved: it stops at the st
 | Prompts, stickers and translations together | 120 a minute |
 | Key checks and reports together | 30 a minute |
 | Logins at `/admin` | 10 a minute |
+| Opening tunnels to the providers, `/wire/` | 240 a minute |
+| Fetching questions and bringing answers, `/take` and `/answer` | 300 in 10 seconds |
 | Opening the stream of news, `/events` | 60 a minute |
 | Everything together | 500 in 10 seconds |
 
@@ -404,7 +408,7 @@ What they do not do:
 
 **Tell your players that their keys pass through your server.** Each prompt carries the player's API key to your server, which hands it to the provider. The server does not write it down or log it, and forgets it when the request is done. But you could change that, and your players cannot check. The key panel says that the key goes through the server and advises a key with a spending limit. Say it too where you invite people.
 
-**What is logged.** `docker compose logs` shows starts, errors and refused connections. Caddy keeps no list of visits. If it logs an error with an address, the visitor's private id in it is replaced.
+**What is logged.** `docker compose logs` shows starts, errors, refused connections, and one line for each tunnel: when, which provider, which step, how long, how many bytes and why it ended. Caddy keeps no list of visits. If it logs an error with an address, the visitor's private id in it is replaced.
 
 **Taking things down.** Nothing is checked before it goes live, so look often.
 

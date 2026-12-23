@@ -23,6 +23,7 @@ import { createLimiter, createShares, PROMPT_PACE, STICKER_PACE } from "./limite
 import { originsFor } from "./origins.mjs";
 import { createHung } from "./hung.mjs";
 import { createTabs } from "./tabs.mjs";
+import { createTickets } from "./tickets.mjs";
 import { createTrials } from "./trials.mjs";
 import { createTranslator } from "./translate.mjs";
 import { createFaults } from "./faults.mjs";
@@ -36,6 +37,7 @@ import { openReports } from "./reports.mjs";
 import { downIn } from "./takedown.mjs";
 import { readJson, send } from "./http.mjs";
 import { holdsKey, saysKey } from "../public/key-shape.js";
+import { createDial, createWire } from "./wire.mjs";
 import { REACTIONS } from "../public/reaction-set.js";
 import { STUCK_MS } from "../public/ledger.js";
 import { LIBS } from "../public/libs.js";
@@ -350,6 +352,8 @@ async function handle(req, res) {
     .replace("__SHARED__", () => JSON.stringify(shared)).replace("__TAGS__", () => tagsFor(shared, history.rows, words, `${site.shell}${url.pathname}`)));
 }
 
+// Sealed bytes from a player's browser to its provider. Nobody gives out tickets yet, so nobody gets through.
+const wire = createWire({ tickets: createTickets(), origin: () => site.shell, addressOf: (req) => markOf(addressOf(req, isBehindProxy)), dial: createDial(env.EGRESS) });
 const server = createServer((req, res) => handle(req, res).catch((err) => {
   console.error(err);
   if (!res.headersSent) send(res, 500, {});
@@ -357,3 +361,4 @@ const server = createServer((req, res) => handle(req, res).catch((err) => {
   site = originsFor(env, server.address().port, STAGE_SCRIPTS);
   console.log(`${site.shell} (${demoCook ? "demo cook" : "players bring their own keys"})`);
 });
+server.on("upgrade", wire.upgrade);

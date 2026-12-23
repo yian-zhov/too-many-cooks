@@ -484,6 +484,7 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/build.mjs`, `public/upgrade.js` | The version of the site, and loading an open page again when there is another one |
 | `server/takedown.mjs`, `server/reports.mjs`, `server/desk.mjs`, `server/admin.mjs`, `server/admin-page.mjs` | What is down, what was reported (kept in `<EVENT_LOG>.reports.jsonl` with public ids; keep it private), what can be done about it, and the login |
 | `server/http.mjs` | Reading and sending JSON |
+| `server/wire.mjs`, `server/client-hello.mjs` | Not in use yet: the tunnels through which a player's browser speaks TLS with its provider, and the check of whom it wants to speak with |
 | `server/egress.mjs` | The only way out for the server's container: a proxy to the model providers and to nothing else |
 | `Dockerfile`, `compose.yaml`, `deploy/`, `.env.example` | The setup described in `docs/deploy.md` |
 | `server/language.mjs` | Picks the language and writes the page in it |

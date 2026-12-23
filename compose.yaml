@@ -25,6 +25,8 @@ services:
       # Requests to the model providers go through "egress".
       NODE_USE_ENV_PROXY: "1"
       HTTPS_PROXY: http://egress:3128
+      # So do the tunnels of the players' browsers.
+      EGRESS: egress:3128
       # Taken from .env if they are there.
       DEMO:
       BURNERS:

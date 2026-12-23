@@ -9,7 +9,7 @@ function setup({ most = 20, limitMs = 1000 } = {}) {
   let time = 0;
   const heard = { text: "", overs: [] };
   const tickets = createTickets({ now: () => time });
-  const give = (more) => tickets.give({ author: "ann", tab: "t1", job: "j1", step: "write", provider: "gemini", limitMs, most, onText: (text) => { heard.text += text; }, onOver: (over) => heard.overs.push(over), ...more });
+  const give = (more) => tickets.give({ author: "ann", tab: "t1", job: "j1", step: "write", size: "think", provider: "gemini", limitMs, most, onText: (text) => { heard.text += text; }, onOver: (over) => heard.overs.push(over), ...more });
   return { tickets, heard, give, ticket: give(), pass: (ms) => { time += ms; } };
 }
 
@@ -100,10 +100,11 @@ test("time runs out by itself, and also for whoever comes before the clock has b
 
 test("a ticket opens one tunnel, to its own provider, which closes with it", () => {
   const { tickets, ticket, give, pass } = setup();
+  assert.deepEqual([ticket, "nonsense", null].map(tickets.authorOf), ["ann", null, null]);
   assert.equal(tickets.open(ticket, "deepseek"), null);
   assert.equal(tickets.open("nonsense", "gemini"), null);
   const line = tickets.open(ticket, "gemini");
-  assert.deepEqual([line.author, line.tab, line.job, line.step, line.signal.aborted], ["ann", "t1", "j1", "write", false]);
+  assert.deepEqual([line.author, line.tab, line.job, line.step, line.size, line.leftMs, line.signal.aborted], ["ann", "t1", "j1", "write", "think", 1000, false]);
   assert.equal(tickets.open(ticket, "gemini"), null, "used");
   assert.deepEqual(tickets.lineOf(ticket), { openedAt: 0, closedAt: null });
   pass(50);
