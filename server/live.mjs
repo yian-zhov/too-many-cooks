@@ -1,5 +1,6 @@
 // Live updates for every open page. Prompts and votes go first; shared data gets what its budget allows.
 import { HOME, NAME } from "../public/place.js";
+import { byTurn } from "./kitchen.mjs";
 import { createPress, GZIP_START } from "./press.mjs";
 import { LIMITS } from "./shared.mjs";
 import { createVersion } from "./version.mjs";
@@ -45,7 +46,9 @@ function changedJobs(had, now) {
 // `goneStickers()` are the ids of those taken down. All of them are state, not news: a slow phone may miss news.
 // `visit(page, person)` is told of everyone who opens a page, and returns what to do when they leave.
 // `build` is the version of the site, see server/build.mjs.
-export function createLive({ build, world, kitchen, data, history, visit, reactions, goneStickers = () => [] }) {
+// `askOf(jobId)` is the question a job waits with, as { n, step } or null, for the tabs of its author, and `boot` names this start of the
+// server, so that they know when their prompts are lost. Without a cook that asks there are neither.
+export function createLive({ build, world, kitchen, data, history, visit, reactions, goneStickers = () => [], askOf = () => undefined, boot }) {
   const viewers = new Map(); // response -> { id, page, gzip, view, rev, mine, blocked, seen, credit }
 
   let ticks = 0, written = new Map(); // job id -> { chars, tail, html }, as far as viewers know
@@ -132,10 +135,10 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
   function look() {
     count();
     const all = progress();
-    const queue = all.filter((j) => j.stage === "queued").sort((a, b) => a.seq - b.seq);
-    const active = all.filter((j) => j.stage !== "queued").sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.seq - b.seq);
+    const queue = all.filter((j) => j.stage === "queued").sort(byTurn), away = all.filter((j) => j.stage === "away");
+    const active = all.filter((j) => j.stage !== "queued" && j.stage !== "away").sort((a, b) => Boolean(a.doneAt) - Boolean(b.doneAt) || a.seq - b.seq);
     const { rev, duels } = world;
-    const jobs = [...active, ...queue].slice(0, SHOWN).map((j) => brief(j, SPARKS));
+    const jobs = [...active, ...queue, ...away].slice(0, SHOWN).map((j) => brief(j, SPARKS));
     const common = { people: JSON.stringify(crowd.people), queued: JSON.stringify(queue.length), gone: JSON.stringify(goneStickers()) };
     const order = JSON.stringify(jobs.map((j) => j.id));
     const last = views;
@@ -156,8 +159,9 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
     const own = Map.groupBy(all, (j) => j.author), ahead = new Map(queue.map((j, i) => [j.id, i])), told = new Map();
     return function mineOf(id) {
       if (!own.has(id)) return "[]";
-      // The newest few, and every failure, so nobody misses why a prompt came to nothing.
-      if (!told.has(id)) told.set(id, JSON.stringify(own.get(id).filter((j, i, { length }) => j.stage === "failed" || i >= length - 4).map((j) => ({ ...forOwner(j), ahead: ahead.get(j.id) }))));
+      // The newest few, every failure, so nobody misses why a prompt came to nothing, and all that need one of the author's tabs.
+      const isTold = (j, i, { length }) => j.stage === "failed" || j.stage === "away" || Boolean(askOf(j.id)) || i >= length - 4;
+      if (!told.has(id)) told.set(id, JSON.stringify(own.get(id).filter(isTold).map((j) => ({ ...forOwner(j), ahead: ahead.get(j.id), ask: askOf(j.id) }))));
       return told.get(id);
     };
   }
@@ -176,7 +180,7 @@ export function createLive({ build, world, kitchen, data, history, visit, reacti
     v.rev = world.rev;
     if (mine === v.mine && !taken.length) return;
     v.mine = mine;
-    write(res, v, `event: mine\ndata: {"jobs":${mine}${taken.length ? `,"taken":${JSON.stringify(taken)}` : ""}}\n\n`);
+    write(res, v, `event: mine\ndata: {"jobs":${mine}${taken.length ? `,"taken":${JSON.stringify(taken)}` : ""}${boot ? `,"boot":${JSON.stringify(boot)}` : ""}}\n\n`);
   }
 
   function tick() {

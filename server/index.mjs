@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { buildOf } from "./build.mjs";
 import { createFiles, packed, sendPacked, takesGzip } from "./files.mjs";
 import { createWorld, MAX_PIECES } from "./world.mjs";
-import { createKitchen } from "./kitchen.mjs";
+import { createKitchen, STOVE } from "./kitchen.mjs";
 import { createShared } from "./shared.mjs";
 import { createRunner } from "./runner.mjs";
 import { createHistory } from "./history.mjs";
@@ -78,7 +78,7 @@ const demoCook = env.DEMO === "1" ? createDemoCook({ pace: Number(env.DEMO_PACE 
 const MENU = JSON.stringify({ demo: Boolean(demoCook), providers: menuFor(PROVIDERS) }).replaceAll("<", "\\u003c");
 const faults = createFaults({ pieces: () => world.pieces, authorOf: world.authorOf });
 const trials = createTrials({ isHere: (author) => page.isHere(author) });
-const kitchen = createKitchen({ world, burners: Number(env.BURNERS ?? 6), dryRun: runner.dryRun, faultsOf: faults.of, tryOut: trials.ask, pace: createShares(PROMPT_PACE) });
+const kitchen = createKitchen({ world, burners: Number(env.BURNERS ?? STOVE.site), dryRun: runner.dryRun, faultsOf: faults.of, tryOut: trials.ask, pace: createShares(PROMPT_PACE) });
 // At once, a whole page with its backdrop and effects; then one every two seconds.
 const mayRestore = createLimiter({ perSecond: 0.5, burst: MAX_PIECES + 2 });
 const mayRetry = createLimiter({ perSecond: 0.1, burst: 3 }); // It always thinks, which is slow and costs the most.

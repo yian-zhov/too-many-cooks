@@ -243,7 +243,7 @@ To go back, take the part out of `COMPOSE_FILE`, then `docker compose up -d --re
 | `STAGE_DOMAIN` | yes | The stage's domain, without `*.` |
 | `ACME_EMAIL` | yes | The certificate authority gets this address |
 | `DEMO` | no | `1` lets the demo cook answer. Delete the line for real models; any other value means the same as no line |
-| `BURNERS` | no | How many prompts are cooked at once. Without it, 6 |
+| `BURNERS` | no | How many prompts are cooked at once. Without it, 24 |
 | `TUNNEL_HOST`, `TUNNEL_PORT`, `TUNNEL_USER` | no | See [When a provider refuses your server's country](#when-a-provider-refuses-your-servers-country) |
 
 After a change: `docker compose up -d`.
@@ -261,7 +261,7 @@ After a change: `docker compose up -d`.
 | `EVENT_LOG` | `data/events.jsonl` | `/data/events.jsonl` | The history. The other files of the site lie beside it |
 | `ADMIN_KEY` | | | The secret for `/admin`, at least 32 characters. Without this one and the next, there is no `/admin` |
 | `ADMIN_KEY_FILE` | | `/run/secrets/admin_key` | A file with that secret. With both, the server does not start |
-| `BURNERS` | `6` | from `.env` | See above |
+| `BURNERS` | `24` | from `.env` | See above |
 | `DEMO` | | from `.env` | See above |
 | `TRUST_CLIENT_IP` | | `1` | Takes the visitor's address from the header `X-Client-IP`, which `deploy/common.caddy` sets to what Caddy knows. Without it the server would take everyone for one address. Never set it if visitors can reach the server without that Caddy |
 | `DEMO_PACE` | `1` | | How long the demo cook takes; smaller is faster |
@@ -430,7 +430,7 @@ Measured with 2,000 simulated viewers on the same machine, the server held to 2 
 
 - 2,000 viewers at 8.4 KB/s are about 17 MB/s, or 135 Mbit/s. Your line may be full before your CPU is.
 - The server code of pieces runs in a second process: 64 MB with one such piece, 513 MB with 40 that had all filled their memory. 40 is the most the site allows. `app` may use 1 GB, `caddy` 512 MB, `egress` 128 MB.
-- Prompts wait in one line of 300 for everyone, at most 10 under way for each person, and 6 are cooked at once. If the line is often long, raise `BURNERS`.
+- Prompts wait in one line of 300 for everyone, at most 10 under way for each person, and 24 are cooked at once, at most 3 for each person and 12 for each address. If the line is often long, raise `BURNERS`.
 - One site is one `app` container. Do not start a second one on the same data.
 
 ## When something is wrong

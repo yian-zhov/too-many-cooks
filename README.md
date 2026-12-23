@@ -46,12 +46,13 @@ A page holds 24 pieces besides its background, effects and theme, and 200,000 ch
 
 ### Room for everyone
 
-This is a playground, so whoever just plays should never notice these rules. They are there so that nobody can fill the site alone. The numbers are in `server/pages.mjs`, `server/limiter.mjs`, `server/daily.mjs` and `server/world.mjs`.
+This is a playground, so whoever just plays should never notice these rules. They are there so that nobody can fill the site alone. The numbers are in `server/pages.mjs`, `server/kitchen.mjs`, `server/limiter.mjs`, `server/daily.mjs` and `server/world.mjs`.
 
 | Rule | Each browser | Each address | Whole site |
 | --- | --- | --- | --- |
 | Prompts, also those of "Think again" | 10 in a row, then one every 20 seconds | 60 in a row, then one every 3 seconds | |
 | Prompts that are not done yet, in line and being cooked | 10 | 60 | 300 in line |
+| Prompts being cooked at once | 3 | 12 | 24 |
 | Opening pages | 6 in 10 minutes | 60 in 10 minutes | |
 | Pages that only one browser has changed, without home | 3 | | |
 | What changes add to the history in one day, UTC | 2 MB | 20 MB | 200 MB |
@@ -383,7 +384,7 @@ A browser makes up a private id, which is what lets it vote and send prompts as 
 | `EVENT_LOG` | `data/events.jsonl` | The history, one event per line, loaded again at startup |
 | `ADMIN_KEY` | | The secret of whoever takes things down, at least 32 characters, or the server does not start. With it there is a page for that at `/admin`; without it everything under `/admin` is 404. A login lasts 12 hours or until the server restarts |
 | `ADMIN_KEY_FILE` | | A file that holds that secret, instead of `ADMIN_KEY`. With both, the server does not start |
-| `BURNERS` | `6` | How many prompts are cooked at once; up to 300 more wait in line, [10 for each person](#room-for-everyone) |
+| `BURNERS` | `24` | How many prompts are cooked at once; up to 300 more wait in line, [10 for each person](#room-for-everyone) |
 | `TRUST_CLIENT_IP` | | `1` takes the visitor's address from the header `X-Client-IP`. Set it only behind a proxy that writes this header itself and throws away what the visitor sent, and if nobody can get past the proxy. A request without the header then fails. Without the setting the header means nothing |
 | `DEMO` | | `1` starts the server with the demo cook instead of real models |
 | `DEMO_PACE` | `1` | Delay multiplier for the demo cook; smaller is faster |

@@ -17,6 +17,11 @@ export function createTabs({ now = Date.now } = {}) {
       it.open++;
       return () => { it.open--; it.left = now(); };
     },
+    // When a tab lost its last stream: Infinity while it has one, 0 for a tab nobody knows.
+    lostAt(viewer, tab) {
+      const it = tabs.get(`${viewer} ${tab}`);
+      return it?.open ? Infinity : it?.left ?? 0;
+    },
     // `ms` is how long ago it stood still, by its own clock. Returns for how long it was there after that, or 0 for a tab nobody knows.
     stoodFor(viewer, tab, ms) {
       const it = tabs.get(`${viewer} ${tab}`);

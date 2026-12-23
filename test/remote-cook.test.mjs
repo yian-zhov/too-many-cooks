@@ -198,18 +198,12 @@ test("the kitchen can see who has come for which question and how the tunnel is,
 
 test("only the menu can be ordered from", () => assert.throws(() => setup().remote.cookFor({ author: "ann", provider: "gemini", model: "deepseek-flash" }), /not on the menu/));
 
-// The kitchen does not say which job a cook works for yet; that comes with step E of the design. Here the test does.
-const working = (cook, kitchen) => {
-  const named = (order) => ({ ...order, jobId: kitchen().jobs.find((j) => j.stage !== "queued").id });
-  return { triage: (order) => cook.triage(named(order)), write: (order) => cook.write(named(order)) };
-};
-
 test("the kitchen cooks with it as with any other: plan, answer, mend, and the page changes", async (t) => {
   t.mock.method(console, "warn", () => {});
   const { remote, tickets } = setup(), world = createWorld(), kitchen = createKitchen({ world });
   const until = async (ok) => { for (let i = 0; i < 200 && !ok(); i++) await sleep(2); assert.ok(ok(), "timed out"); };
   const answers = { plan: planText({ target: "cat" }), write: "{}\n<script>let a; let a;</script>", mend: "{}\n<b>cat</b>" }, steps = [];
-  const submit = () => kitchen.submit("a cat", "ann", working(remote.cookFor({ author: "ann", ...CHOICE }), () => kitchen));
+  const submit = () => kitchen.submit("a cat", "ann", remote.cookFor({ author: "ann", ...CHOICE }));
   const id = submit(), stage = () => kitchen.jobs.find((j) => j.id === id).stage;
   while (stage() !== "live" && stage() !== "failed") {
     await until(() => remote.askOf(id) || ["live", "failed"].includes(stage()));
@@ -231,7 +225,7 @@ test("the kitchen names each failure of it as it names those of the others", asy
   const ends = { "model-key": { end: { error: "key" } }, declined: { end: { error: "declined" } }, broken: { end: { error: "length" } }, "bad-answer": { text: "x".repeat(ANSWER_CHARS.plan + 1) }, timeout: null };
   for (const [why, answer] of Object.entries(ends)) {
     const { remote, tickets, pass } = setup(), kitchen = createKitchen({ world: createWorld() });
-    const id = kitchen.submit("a cat", "ann", working(remote.cookFor({ author: "ann", ...CHOICE }), () => kitchen));
+    const id = kitchen.submit("a cat", "ann", remote.cookFor({ author: "ann", ...CHOICE }));
     const { ticket } = remote.take("ann", { id, n: 1, tab: "t" });
     if (answer) tickets.answer("ann", { ticket, at: 0, text: "", ...answer });
     else pass(45_000);

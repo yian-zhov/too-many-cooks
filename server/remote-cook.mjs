@@ -38,6 +38,8 @@ const errorOf = ({ why, error }) => {
   if (why === "long") return new Error("too much code");
   return error && errorFor(error);
 };
+// What the kitchen gets if a tab has lost its tunnel in the middle: nothing is wrong with the question, so it may be asked again.
+const lostLine = () => Object.assign(new Error("the tunnel broke"), { kind: "lost" });
 
 // `tick()` has to be called now and then, like that of the tickets.
 export function createRemoteCooks({ tickets, now = Date.now }) {
@@ -104,12 +106,18 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
     },
 
     // A tab comes for question `n` of the job `id`. Returns { is: "ok", ticket, provider, body }, "taken" if another tab was first, "gone" or "bad".
-    // The same tab gets the same again, because the reply may have been lost on the way.
+    // The same tab gets the same again, because the reply may have been lost on the way. If its tunnel has closed since, the ticket is no
+    // good for another one: then this is "gone", and the kitchen puts the question up anew, with the next number.
     take(author, { id, n, tab }) {
       if (typeof tab !== "string" || !tab || tab.length > MAX_TAB) return { is: "bad" };
       const ask = find(id);
       if (!ask || ask.author !== author || ask.n !== n) return { is: "gone" };
       if (ask.ticket && ask.tab !== tab) return { is: "taken" };
+      if (ask.ticket && tickets.lineOf(ask.ticket).closedAt !== null) {
+        drop(ask);
+        ask.inbox.close({ error: lostLine() });
+        return { is: "gone" };
+      }
       if (ask.ticket) return { is: "ok", ticket: ask.ticket, provider: ask.provider, body: ask.body() };
       const { jobId, step, provider, most, until, inbox } = ask, body = ask.body();
       const ticket = tickets.give({ author, tab, job: jobId, step, provider, most, limitMs: until - now(), onText: inbox.push, onOver: (over) => settle(ask, over) });

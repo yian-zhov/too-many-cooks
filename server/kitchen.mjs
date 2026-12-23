@@ -2,6 +2,8 @@
 // Each prompt takes two calls of the model: a cheap one that decides where it is going, and one that writes.
 // What was written with thought is tried in its author's browser. If it cannot be used or does not hold, it is written once more.
 // If others have changed the piece meanwhile, both changes are brought together; see landing.mjs.
+// With a cook that waits for its player's browser, the player may go away in the middle. Then the prompt leaves the stove at once, and goes on
+// where it was when they are back.
 import { HOME, idOf, NAME, THEME } from "../public/place.js";
 import { faultIn } from "./check-code.mjs";
 import { NO_CHANGE } from "./edits.mjs";
@@ -23,30 +25,40 @@ export const MAX_QUEUE = 300;
 export const LINGER_MS = 4_000;
 // For one answer of the model; a second try gets as long again. Thinking took up to 71 seconds on 2026-12-21.
 export const LIMITS_MS = { plan: 45_000, write: 180_000, think: 300_000, all: 480_000 };
+// How many prompts are on the stove at once: of one browser, from one address, and in all. An id is free and so is a prompt nobody answers,
+// so one address gets half of it at most.
+export const STOVE = { author: 3, address: 12, site: 24 };
+export const AWAY_AT_MOST_MS = 600_000; // for one prompt, all absences together
+export const MOST_ASKS = 5; // of one step, because each time costs the player again
 export const MOST_ANSWERS = 2; // for one prompt, whatever was wrong with the first
 const MOST_PLAYS = 2; // of one answer, if the piece changes under it
-export const STAGES = ["queued", "aiming", "thinking", "writing", "trying", "duel", "live", "lost", "gone", "failed"];
+export const STAGES = ["queued", "aiming", "thinking", "writing", "trying", "away", "duel", "live", "lost", "gone", "failed"];
 const COOKING = new Set(["aiming", "thinking", "writing", "trying"]);
 const MAX_FAILURES = 300;
 
 // Viewers get one of these codes. An error's own words may hold anything, so they stay in the server's log.
 export const MODEL_FAILURES = { key: "model-key", balance: "model-balance", rate: "model-rate", declined: "declined" };
 const ANSWER_FAILURES = { ...Object.fromEntries(["too much code", "no code", "no plan", "unknown action", "unknown kind", "bad request", "bad target", "bad page"].map((m) => [m, "bad-answer"])), "bad code": "code", [NO_CHANGE]: "same" };
-export const FAILURES = [...new Set(["timeout", "broken", ...Object.values(MODEL_FAILURES), ...Object.values(ANSWER_FAILURES), ...REFUSALS])];
+export const FAILURES = [...new Set(["timeout", "away", "broken", ...Object.values(MODEL_FAILURES), ...Object.values(ANSWER_FAILURES), ...REFUSALS])];
 const lookup = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 const codeOf = (err) => err.refusal ?? lookup(MODEL_FAILURES, err.kind) ?? lookup(ANSWER_FAILURES, err.message) ?? (err instanceof SyntaxError ? "bad-answer" : "broken");
 
 const DONE = new Set(["live", "lost", "gone", "failed"]);
+// Who is next: those who were away and are back, then the others, each in the order they came.
+export const byTurn = (a, b) => (a.backAt ?? Infinity) - (b.backAt ?? Infinity) || a.seq - b.seq;
 const STOPPED = { stage: "gone", html: "", tail: "" }; // Its code may be that of the thing that was taken down.
 
 // `dryRun(id, code)` tries the server code of the piece `id`. `faultsOf(run)` are the errors browsers had with that script.
 // `tryOut({ jobId, author, html, check, was, box, signal })` plays a change and resolves to what readTrial in server/trials.mjs says, or to null if nobody can.
 // `pace(person)` counts one more prompt of { author, address } and returns null, or says why that is too fast; see createShares.
+// `absent()` are the ids of the jobs whose player is not there to answer; see absence.mjs.
 // A cook is { triage(order), write(order) }; see tools/key-cook.mjs and server/remote-cook.mjs.
-export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faultsOf = () => [], tryOut = async () => null, pace = () => null }) {
+export function createKitchen({ world, burners = STOVE.site, now = Date.now, dryRun, faultsOf = () => [], tryOut = async () => null, pace = () => null, absent = () => [] }) {
   const jobs = new Map();
-  // job id -> { cook, last, address, stop, uses }, until it is done. It never becomes part of the job, which others see: a cook holds its player's key.
+  // job id -> { cook, last, address, stop, uses, gone, back, left, awayMs, offMs }, until it is done. It never becomes part of the job, which others see: a cook holds its player's key.
   // `address` is the mark of where it was asked for, see createAddressMark, `last` is the answer that did not help, `stop` ends the work on it, `uses` are the jobs whose code the model gets to see.
+  // `gone` calls off the question that waits, `back` is what the prompt then waits for, `left` is { at, stage } while it is off the stove.
+  // `awayMs` is how long its player has been away before, `offMs` how long it was off the stove, with the time in line after that.
   const hidden = new Map();
   const recent = createRecent({ now });
   let seq = 0, failures = [];
@@ -59,13 +71,16 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
   };
   const all = () => [...jobs.values()];
   const cooking = () => all().filter((j) => COOKING.has(j.stage));
+  const personOf = (j) => ({ author: j.author, address: hidden.get(j.id).address });
+  // A clock that stands still while the prompt is off the stove.
+  const stoveTime = (id) => now() - hidden.get(id).offMs;
 
   // The prompts that are not done yet, without the one that asks.
-  const underWay = (asking) => all().filter((j) => j.id !== asking && hidden.has(j.id)).map((j) => ({ author: j.author, address: hidden.get(j.id).address, page: j.page }));
+  const underWay = (asking) => all().filter((j) => j.id !== asking && hidden.has(j.id)).map((j) => ({ ...personOf(j), page: j.page }));
   // Why this person may not open `page`, or null. Their prompts under way count.
   const refusal = (person, page, asking) => world.refusal(person, page, underWay(asking));
   function mayOpen(id, page) {
-    const no = refusal({ author: jobs.get(id).author, address: hidden.get(id).address }, page, id);
+    const no = refusal(personOf(jobs.get(id)), page, id);
     if (no) throw refused(no);
   }
 
@@ -80,8 +95,8 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
     const tooFast = pace(person);
     if (tooFast) return tooFast;
     const id = `${now().toString(36)}-${++seq}`;
-    hidden.set(id, { cook, last, address, stop: new AbortController(), uses: last ? [last.jobId] : [] });
-    jobs.set(id, { id, seq, prompt, author, stage: "queued", page, target: null, box: null, html: "", tail: "", chars: 0, redo: false, secs: 0, bill: null, again: false, tried: null, draft: null });
+    hidden.set(id, { cook, last, address, stop: new AbortController(), uses: last ? [last.jobId] : [], gone: null, back: null, left: null, awayMs: 0, offMs: 0 });
+    jobs.set(id, { id, seq, prompt, author, stage: "queued", backAt: null, page, target: null, box: null, html: "", tail: "", chars: 0, redo: false, secs: 0, bill: null, again: false, tried: null, draft: null });
     pump();
     return id;
   }
@@ -94,15 +109,45 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
     return submit(last.prompt, author, cook, last.plan.page, last, address);
   }
 
-  // Next prompt comes from whoever has the fewest on the stove, so one person cannot hog the line.
+  // After those who are back, the next prompt comes from whoever has the fewest on the stove, so one person cannot hog the line. Whoever has
+  // as many there as they may is passed over.
   function pump() {
-    while (cooking().length < burners) {
-      const busy = (a) => cooking().filter((j) => j.author === a).length;
-      const next = all().filter((j) => j.stage === "queued").sort((a, b) => busy(a.author) - busy(b.author) || a.seq - b.seq)[0];
+    for (;;) {
+      const stove = cooking().map(personOf), busy = (j) => countOf(stove, personOf(j));
+      const mayStart = (j) => { const has = busy(j); return has.author < STOVE.author && has.address < STOVE.address && has.site < burners; };
+      const turn = (a, b) => (a.backAt === null && b.backAt === null ? busy(a).author - busy(b).author : 0) || byTurn(a, b);
+      const next = all().filter((j) => j.stage === "queued" && mayStart(j)).sort(turn)[0];
       if (!next) return;
-      set(next.id, { stage: "aiming" });
-      run(next.id);
+      const { left, back, offMs } = hidden.get(next.id);
+      if (left) {
+        hidden.set(next.id, { ...hidden.get(next.id), left: null, offMs: offMs + now() - left.at });
+        set(next.id, { stage: left.stage, backAt: null });
+        back.resolve();
+      } else {
+        set(next.id, { stage: "aiming" });
+        run(next.id);
+      }
     }
+  }
+
+  // Nobody is there to answer: the question is off, and the burner is free for somebody else.
+  function leave(id) {
+    const one = hidden.get(id);
+    hidden.set(id, { ...one, left: { at: now(), stage: jobs.get(id).stage } });
+    set(id, { stage: "away", html: "", tail: "", chars: 0 });
+    one.gone.abort();
+  }
+
+  // Somebody is there again and says so: their prompt is first in line. False if it is not theirs or not away. A stream alone is no such sign,
+  // because that of a phone that sleeps may look open for a long time.
+  function back(author, id) {
+    const job = jobs.get(id);
+    if (job?.author !== author || job.stage !== "away") return false;
+    const one = hidden.get(id);
+    hidden.set(id, { ...one, awayMs: one.awayMs + now() - one.left.at });
+    set(id, { stage: "queued", backAt: now() });
+    pump();
+    return true;
   }
 
   // What each call took, for the player who pays for it.
@@ -118,30 +163,39 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
   }
   const landing = createLanding({ world, fault });
 
-  async function decide(id, { prompt, page, pieces, past, signal }) {
+  // What goes into a question. The cook reads it again when somebody comes for it, because what was taken down since is not sent any more.
+  const partsOf = (pieces, past) => () => ({ pieces: without(pieces, world.down), past: past() });
+
+  // Resolves to { plan, pieces }: the plan, and the pieces it is about.
+  async function decide(id, { prompt, page, past, call }) {
     const { cook, last } = hidden.get(id);
     if (last) {
-      const { page: on, target } = last.plan;
-      return { ...last.plan, box: pieces[idOf(on, target)]?.box ?? last.plan.box, need: last.plan.need.filter((n) => pieces[n]), kind: "bug", think: true };
+      const { pieces } = world, { page: on, target } = last.plan;
+      return { pieces, plan: { ...last.plan, box: pieces[idOf(on, target)]?.box ?? last.plan.box, need: last.plan.need.filter((n) => pieces[n]), kind: "bug", think: true } };
     }
-    return readTriage(await cook.triage({ prompt, page, pieces, past, signal, onUsage: count(id, "plan") }), { page, pieces });
+    return call(() => LIMITS_MS.plan, async (signal) => {
+      const { pieces } = world, renew = partsOf(pieces, past); // Nothing has come of it yet, so each time it is about the page of that moment.
+      const text = await cook.triage({ jobId: id, prompt, page, ...renew(), renew, signal, onUsage: count(id, "plan") });
+      return { pieces, plan: readTriage(text, { page, pieces }) };
+    });
   }
 
   // One answer from the model. Resolves to { patch } or to { error, answer } if the model can put it right.
-  // `base` is the version its edits are for.
-  async function ask(id, { past, base, ...asked }) {
-    // What was taken down since this prompt began is not sent any more, not even in a second try.
-    const order = { ...asked, pieces: without(asked.pieces, world.down), past: past() };
-    const { plan, fix, signal } = order;
-    set(id, { stage: plan.think ? "thinking" : "writing", since: now(), secs: 0, html: "", tail: "", chars: 0, redo: Boolean(fix) });
-    const reader = plan.action === "move" ? createBoxReader({ plan, pieces: asked.pieces }) : createAnswerReader({ plan, old: base, kept: fix?.kind === "check" ? fix.patch : null });
-    let chars = 0;
-    for await (const chunk of hidden.get(id).cook.write({ ...order, onUsage: count(id, fix ? "mend" : "write") })) {
-      signal.throwIfAborted();
-      reader.push(chunk);
-      chars += chunk.length;
-      set(id, { stage: "writing", box: reader.box, html: reader.html, tail: reader.tail, chars });
-    }
+  // `base` is the version its edits are for, `limitOf()` how long the call may take.
+  async function ask(id, { past, base, ...asked }, { call, limitOf }) {
+    const { plan, fix } = asked, renew = partsOf(asked.pieces, past);
+    const reader = await call(limitOf, async (signal) => {
+      set(id, { stage: plan.think ? "thinking" : "writing", since: now(), secs: 0, html: "", tail: "", chars: 0, redo: Boolean(fix) });
+      const answer = plan.action === "move" ? createBoxReader({ plan, pieces: asked.pieces }) : createAnswerReader({ plan, old: base, kept: fix?.kind === "check" ? fix.patch : null });
+      let chars = 0;
+      for await (const chunk of hidden.get(id).cook.write({ ...asked, jobId: id, ...renew(), renew, signal, onUsage: count(id, fix ? "mend" : "write") })) {
+        signal.throwIfAborted();
+        answer.push(chunk);
+        chars += chunk.length;
+        set(id, { stage: "writing", box: answer.box, html: answer.html, tail: answer.tail, chars });
+      }
+      return answer;
+    });
     try {
       const patch = reader.finish();
       if (patch.code && !world.hasRoomForCode(patch.page)) throw refused("server-full"); // The model cannot put that right.
@@ -178,15 +232,15 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
 
   // Answers until one holds and has landed. When there may be no more answers, the last one that can be used lands as it is.
   // `arrive(answer, landed)` puts it on the page.
-  async function cook(id, order, { within, arrive }) {
-    const begun = now();
+  async function cook(id, order, { call, arrive }) {
+    const begun = stoveTime(id);
     let { plan, base } = order, best = null, fix;
     const land = (last) => landing.land(changeOf(id, best), { last, put: (landed) => arrive(best, landed) });
     for (let n = 1; n <= MOST_ANSWERS; n++) {
-      const limit = Math.max(1, Math.min(plan.think ? LIMITS_MS.think : LIMITS_MS.write, begun + LIMITS_MS.all - now()));
+      const most = plan.think ? LIMITS_MS.think : LIMITS_MS.write, limitOf = () => Math.max(1, Math.min(most, begun + LIMITS_MS.all - stoveTime(id)));
       let answer;
       try {
-        answer = await ask(id, { ...order, plan, base, fix, signal: within(limit) });
+        answer = await ask(id, { ...order, plan, base, fix }, { call, limitOf });
       } catch (err) {
         if (!best) throw err;
         console.warn("second answer failed", id, codeOf(err), quoted(err.message)); // The first one can be used, and the player was promised a change.
@@ -216,13 +270,31 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
 
   async function run(id) {
     const { prompt, author, page } = jobs.get(id);
-    const { pieces } = world, { last, stop, address } = hidden.get(id);
-    let limit, signal;
-    const within = (ms) => { limit = AbortSignal.timeout(ms); signal = AbortSignal.any([limit, stop.signal]); return signal; };
+    const { last, stop, address } = hidden.get(id);
+    let limit = null; // of the call that is under way or was the last
+    // Makes one call of the cook, `make(signal)`, and makes it again if its player went away or lost the tunnel meanwhile.
+    // What had arrived of the answer by then is lost.
+    async function call(limitOf, make) {
+      for (let n = 1; ; n++) {
+        stop.signal.throwIfAborted();
+        const gone = new AbortController(), back = Promise.withResolvers();
+        hidden.set(id, { ...hidden.get(id), gone, back });
+        limit = AbortSignal.timeout(limitOf());
+        try {
+          return await make(AbortSignal.any([limit, gone.signal, stop.signal]));
+        } catch (err) {
+          const isAway = gone.signal.aborted;
+          if (stop.signal.aborted || (!isAway && err.kind !== "lost")) throw err;
+          limit = null; // It runs on while nobody is there, and means nothing any more.
+          if (n === MOST_ASKS) throw isAway ? refused("away") : err;
+          if (isAway && await back.promise === "late") throw refused("away");
+        }
+      }
+    }
     const pastFor = (target, { events } = world, failed = failures) => () => pastOf({ events, failures: failed, down: world.down, author, id: target });
     try {
       mayOpen(id, page); // Things may have changed while it was in line, and nothing has been paid for yet.
-      let plan = await decide(id, { prompt, page, pieces, past: pastFor("")().visitor, signal: within(LIMITS_MS.plan) });
+      let { plan, pieces } = await decide(id, { prompt, page, past: () => pastFor("")().visitor, call });
       stop.signal.throwIfAborted();
       if (plan.action === "put") mayOpen(id, plan.page); // The plan may name another page. The call that writes is the expensive one.
       set(id, { page: plan.page, target: plan.target, box: plan.box });
@@ -239,7 +311,7 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
         // Code that is known to throw needs thought whatever the plan says.
         if (faults.length) plan = { ...plan, think: true };
         const order = { prompt, plan, pieces, base: old, past: pastFor(target), faults, before: last?.changes };
-        await cook(id, order, { within, arrive(done, { patch: { check, ...patch }, ...landed }) {
+        await cook(id, order, { call, arrive(done, { patch: { check, ...patch }, ...landed }) {
           if (patch.code && !world.hasRoomForCode(patch.page)) throw refused("server-full"); // The room may have gone to somebody else.
           const hider = hiderOf(plan, world.pieces);
           const tried = hider ? { result: "failed", saw: `${hider.name} covers the whole screen and hides this` } : done.tried;
@@ -265,7 +337,8 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
   // A prompt under way must not bring the same thing back, so it stops, as "gone", if the model has or may have been given its code:
   // if it changes that piece, reads it, or thinks again about it. One that is still being planned stops too if it comes from a page the
   // thing was on or from its author, because the plan may quote it. So does one that changes a piece the thing was live in just now,
-  // because it may have been mixed in. Any other prompt has seen a line about it at most and goes on;
+  // because it may have been mixed in. One whose player is away stops for the same reasons, except that a plan is made anew when they are
+  // back, without the thing. Any other prompt has seen a line about it at most and goes on;
   // what it makes is its own, and can be reported like anything else.
   function takedown(job, { page, author }) {
     const done = world.takedown(job, page);
@@ -274,7 +347,8 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
     hidden.delete(job);
     jobs.delete(job);
     const pages = new Set(done.places.map((id) => id.slice(0, id.indexOf("/"))));
-    const changes = (j) => COOKING.has(j.stage) && j.target !== null && done.places.includes(idOf(j.page, j.target));
+    const isBegun = (j) => COOKING.has(j.stage) || j.stage === "away" || j.stage === "queued"; // In line it has a target only if it was away.
+    const changes = (j) => isBegun(j) && j.target !== null && done.places.includes(idOf(j.page, j.target));
     const quotes = (j) => j.stage === "aiming" && (j.author === author || pages.has(j.page));
     for (const j of all().filter(({ id }) => done.off.includes(id) || hidden.get(id)?.uses.includes(job) || quotes(jobs.get(id)) || changes(jobs.get(id)))) {
       hidden.get(j.id).stop.abort();
@@ -292,12 +366,19 @@ export function createKitchen({ world, burners = 6, now = Date.now, dryRun, faul
 
   function tick() {
     for (const { jobId, result } of world.tick()) set(jobId, { stage: result });
+    const alone = absent().filter((id) => COOKING.has(jobs.get(id)?.stage));
+    alone.forEach(leave);
+    if (alone.length) pump();
     for (const j of all()) {
+      if (j.stage === "away") {
+        const { awayMs, left, back: waiting } = hidden.get(j.id);
+        if (awayMs + now() - left.at >= AWAY_AT_MOST_MS) waiting.resolve("late");
+      }
       if (j.doneAt && now() - j.doneAt > LINGER_MS) jobs.delete(j.id);
       const secs = Math.floor((now() - j.since) / 1000);
       if (j.stage === "thinking" && secs !== j.secs) set(j.id, { secs });
     }
   }
 
-  return { submit, retry, refusal, tick, takedown, find, get jobs() { return all(); } };
+  return { submit, retry, back, refusal, tick, takedown, find, get jobs() { return all(); } };
 }
