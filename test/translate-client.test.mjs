@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
+import { TRANSLATE_MS } from "../public/errand.js";
 import { createWords } from "../public/i18n.js";
 import { ModelError } from "../public/provider-stream.js";
 import { wordsFor } from "../server/language.mjs";
@@ -99,6 +100,21 @@ test("every refusal and failure says why and what it cost, can be tried again, a
   reply = model({ text: "Hello" });
   await asked.at(-1).ready();
   assert.deepEqual([news.children[0].textContent, news.dataset.kind, change.hidden], ["Hello", "", true]);
+});
+
+test("a model that takes too long is stopped, that is said, and it can be tried again", async (test) => {
+  const clock = new AbortController(), limits = [], el = fresh()(9, prompt), { news, button } = parts(el);
+  test.mock.method(AbortSignal, "timeout", (ms) => { limits.push(ms); return clock.signal; });
+  answer = (provider, body, { signal }) => new Promise((resolve, reject) => { signal.onabort = () => reject(signal.reason); });
+  reply = () => say({ ticket: "t", body: { model: "m" }, rates: RATES });
+  await click(el);
+  assert.deepEqual([limits, news.textContent], [[TRANSLATE_MS], t("translating")]);
+  clock.abort();
+  await settle();
+  assert.deepEqual([news.textContent, news.dataset.kind, button.textContent], [t("why-timeout"), "wrong", t("translate")]);
+  reply = model({ text: "Hello" });
+  await click(el);
+  assert.equal(news.children[0].textContent, "Hello");
 });
 
 test("in another language the same prompt is another translation, in that direction", async () => {

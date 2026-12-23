@@ -127,19 +127,19 @@ test("calls that cannot be answered say why", withSandbox(async ({ box, stops })
 }));
 
 test("a new version takes over: the old one stops and its late results are dropped", withSandbox(async ({ box, rooms, stops }) => {
-  box.start("p", `every(100, () => shared.add("old", 1)); handle("slow", () => { const end = Date.now() + 30; while (Date.now() < end); shared.set("late", 1); return "old"; })`, 1);
+  box.start("p", `every(100, () => shared.add("old", 1)); handle("what", () => { shared.set("late", 1); return "old"; })`, 1);
   await until(() => rooms.get("p", "old") >= 1, "the old version");
-  const late = box.call("p", "slow", [], "ann");
-  await wait(10); // The old version is in the middle of its answer now.
-  box.start("p", `handle("slow", () => "new")`, 2);
+  const late = box.call("p", "what", [], "ann");
+  await null; // The call is with the old version now. Its answer cannot be read before this test waits for something, however slow the machine is.
+  box.start("p", `handle("what", () => "new")`, 2);
   const frozen = rooms.get("p", "old");
   assert.deepEqual(await late, { ok: false, error: "stopped" });
-  assert.deepEqual(await box.call("p", "slow", [], "ann"), { ok: true, value: "new" });
+  assert.deepEqual(await box.call("p", "what", [], "ann"), { ok: true, value: "new" });
   await wait(300);
   assert.equal(rooms.get("p", "late"), undefined);
   assert.equal(rooms.get("p", "old"), frozen);
   box.stop("p");
-  assert.deepEqual(await box.call("p", "slow", [], "ann"), { ok: false, error: "no such piece" });
+  assert.deepEqual(await box.call("p", "what", [], "ann"), { ok: false, error: "no such piece" });
   assert.deepEqual(stops, []);
 }));
 

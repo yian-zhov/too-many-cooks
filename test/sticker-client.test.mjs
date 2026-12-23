@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
+import { DRAW_MS } from "../public/errand.js";
 import { createWords } from "../public/i18n.js";
 import { ModelError } from "../public/provider-stream.js";
 import { FRAMES } from "../public/sticker-film.js";
@@ -130,6 +131,21 @@ test("every refusal and failure says why, and trouble with the key leads to the 
   assert.deepEqual(posts.at(-1), ["/sticker/done", { ticket: "t~e", text: "", usage: null }], "its place is free again");
   $("sticker-key").onclick();
   assert.equal(asked.at(-1).word, "key-empty");
+});
+
+test("a model that takes too long is stopped, the player is told so, and the place is free again", async (test) => {
+  const clock = new AbortController(), limits = [];
+  test.mock.method(AbortSignal, "timeout", (ms) => { limits.push(ms); return clock.signal; });
+  [reply, done] = [asked1("~f"), () => Response.json({ why: "unreadable" })];
+  model = (provider, body, { signal, onText }) => new Promise((resolve, reject) => { onText("<svg"); signal.onabort = () => reject(signal.reason); });
+  $("sticker-ask").value = "a frog";
+  const over = $("sticker-form").onsubmit(new Event("submit"));
+  await settle();
+  assert.deepEqual([limits, $("sticker-say").textContent], [[DRAW_MS], t("sticker-drawing")]);
+  clock.abort();
+  await over;
+  assert.deepEqual([$("sticker-say").textContent, $("sticker-say").dataset.kind, $("sticker-ask").value, $("sticker-make").disabled], [t("why-timeout"), "wrong", "a frog", false]);
+  assert.deepEqual(posts.at(-1), ["/sticker/done", { ticket: "t~f", text: "", usage: null }]);
 });
 
 test("a sticker that has left the pack leaves the hand", async () => {
