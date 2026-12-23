@@ -68,7 +68,7 @@ async function demo(t, env = {}) {
   const site = createSite(), dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
   const server = await site.start(t, dir, { DEMO: "1", DEMO_PACE: "0.01", ...env });
-  const send = async (me, path, body, from) => { const res = await site.post(me, path, body, from && { "x-client-ip": from }); return [res.status, (await res.text()).match(/"error":"([^"]+)"/)?.[1]]; };
+  const send = async (me, path, body, from) => { const res = await site.post(me, path, { provider: "deepseek", model: "deepseek-flash", ...body }, from && { "x-client-ip": from }); return [res.status, (await res.text()).match(/"error":"([^"]+)"/)?.[1]]; };
   return { site, dir, server, send };
 }
 
@@ -77,15 +77,16 @@ test("forty people behind one address play without ever being told to wait", { t
   const crowd = Array.from({ length: 40 }, (_, i) => `pupil-${i}`), seen = site.watch(t, "teacher");
   const all = (path, body) => Promise.all(crowd.map((me, i) => send(me, path, body(i), SCHOOL)));
   const fine = (answers, status, what) => assert.deepEqual([...new Set(answers.map(String))], [String([status, undefined])], what);
-  fine(await all("/prompt", (i) => ({ prompt: `note ${i}`, page: "home" })), 202, "a prompt each, all at once");
-  await until(() => seen.jobs.length === 0 || seen.jobs.every(({ stage }) => ["live", "gone", "failed"].includes(stage)), "all are done");
+  const pupils = crowd.map((me) => site.browse(t, me, { headers: { "x-client-ip": SCHOOL } }));
+  fine(await Promise.all(pupils.map(async (one, i) => { const { status, said } = await one.ask({ prompt: `note ${i}`, page: "home" }); return [status, said.error]; })), 202, "a prompt each, all at once");
+  await until(() => crowd.every((_, i) => ["live", "gone", "failed"].includes(seen.stages.get(`note ${i}`)?.at(-1))), "all are done");
   assert.equal([...seen.failed.values()].some((why) => ["network-busy", "day-full", "own-pages"].includes(why)), false, [...seen.failed].join());
   fine(await all("/react", () => ({ page: "home", hits: [[[...REACTIONS.keys()][0], 1, 1]] })), 200, "a reaction each");
   const back = await all("/restore", () => ({ rev: 1, page: "home" }));
   assert.ok(back.every(([, error]) => [undefined, "author", "live"].includes(error)), `taking back is never too much: ${back.join(" ")}`);
   for (const page of ["one", "two"]) assert.deepEqual(await send("pupil-0", "/prompt", { prompt: "a cat", page }, SCHOOL), [202, undefined]);
   assert.deepEqual(await send("pupil-1", "/prompt", { prompt: "a cat", page: "three" }, SCHOOL), [202, undefined]);
-  seen.close();
+  for (const one of [seen, ...pupils]) one.close();
   await server.stop();
 });
 

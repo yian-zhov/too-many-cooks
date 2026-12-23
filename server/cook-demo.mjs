@@ -1,5 +1,4 @@
-// A scripted stand-in for the model: a few canned dishes, streamed at a model's pace. No network, no cost.
-import { setTimeout as sleep } from "node:timers/promises";
+// A scripted stand-in for the model: a few canned dishes, which the player's browser plays instead of asking a provider. No key, no cost.
 import { NAME, THEME } from "../public/place.js";
 import { blocks, disco, door, gravity, knot, shopSign } from "./dishes-fx.mjs";
 import { guestbook, score } from "./dishes-shared.mjs";
@@ -120,25 +119,17 @@ p{margin:0;max-width:76%;padding:.7em .8em;font:800 1.5vw/1.15 system-ui;color:#
 
 const onPage = (pieces, page) => Object.fromEntries(Object.values(pieces).filter((p) => p.page === page).map((p) => [p.name, p]));
 
-export function createDemoCook({ pace = 1 } = {}) {
+// The answer to each question, as public/canned.js plays it. The orders are those of a cook.
+export function createDemo({ pace = 1 } = {}) {
+  const atOnce = (text, waitMs) => ({ text, waitMs: waitMs * pace, chars: text.length, everyMs: 0 });
   return {
-    draw: (order) => drawDemo({ ...order, pace }),
-    async* translate({ text, lang, signal }) {
-      await sleep(600 * pace, undefined, { signal });
-      yield `[${lang}] ${text}`; // It knows no languages.
-    },
-    async triage({ prompt, page, pieces, signal }) {
-      await sleep((500 + Math.random() * 500) * pace, undefined, { signal });
-      return JSON.stringify({ request: prompt, kind: "new", hard: false, complaint: false, ...dish(prompt, onPage(pieces, page))[0] });
-    },
-    async* write({ prompt, plan, pieces, signal }) {
+    draw: ({ prompt }) => drawDemo({ prompt, pace }),
+    translate: ({ text, lang }) => atOnce(`[${lang}] ${text}`, 600), // It knows no languages.
+    triage: ({ prompt, page, pieces }) => atOnce(JSON.stringify({ request: prompt, kind: "new", hard: false, complaint: false, ...dish(prompt, onPage(pieces, page))[0] }), 500 + Math.random() * 500),
+    write({ prompt, plan, pieces }) {
       const [{ box }, html] = dish(prompt, onPage(pieces, plan.page));
-      if (plan.action === "move") return yield html;
-      yield `${JSON.stringify({ box, notes: { is: `the demo's ${plan.target}` } })}\n`;
-      for (let i = 0; i < html.length; i += 14) {
-        await sleep(45 * pace, undefined, { signal });
-        yield html.slice(i, i + 14);
-      }
+      if (plan.action === "move") return atOnce(html, 0);
+      return { text: `${JSON.stringify({ box, notes: { is: `the demo's ${plan.target}` } })}\n${html}`, waitMs: 0, chars: 14, everyMs: 45 * pace };
     },
   };
 }

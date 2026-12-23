@@ -106,13 +106,13 @@ test("sealed data is not pushed out by that of a page that has more of it, and h
 });
 
 test("the server keeps it through a restart, and refuses data written in the old way", { timeout: 60_000 }, async (t) => {
-  const site = createSite(), { start, post, watch } = site;
+  const site = createSite(), { start, post, browse } = site;
   const dir = await mkdtemp(join(tmpdir(), "cooks-")), file = join(dir, "events.jsonl.shared.json");
   t.after(() => rm(dir, { recursive: true }));
   const DEMO = { DEMO: "1", DEMO_PACE: "0.01" };
-  let server = await start(t, dir, DEMO), ann = watch(t, "ann");
+  let server = await start(t, dir, DEMO), ann = browse(t, "ann");
   const names = () => ann.pieces.map((p) => p.name).join(), k = () => ann.rooms.get("home/background")?.get("k");
-  const ask = async (prompt, ok) => { assert.equal((await post("ann", "/prompt", { prompt })).status, 202); await until(ok, prompt); };
+  const ask = async (prompt, ok) => { assert.equal((await ann.ask({ prompt })).status, 202); await until(ok, prompt); };
   const write = async (value) => (await (await post("ann", "/shared", { ops: [["home/background", "set", "k", j(value)]] })).json()).answers;
   await ask("background red", () => names() === "background");
   assert.deepEqual(await write("mine"), [true]);
@@ -121,7 +121,7 @@ test("the server keeps it through a restart, and refuses data written in the old
   ann.close();
   await server.stop();
 
-  server = await start(t, dir, DEMO); ann = watch(t, "ann");
+  server = await start(t, dir, DEMO); ann = browse(t, "ann");
   await ask("background blue", () => names() === "background");
   assert.deepEqual(await write("the next one's"), [true]);
   await until(() => k() === "the next one's", "the next one has its own");

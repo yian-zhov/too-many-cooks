@@ -25,7 +25,7 @@ const browser = await openBrowser({ words, menu: { demo: true, providers: menuFo
     return Response.json(rows);
   }
   if (pathname === "/at") return Response.json(pieces.filter((p) => p.rev <= Number(q.get("rev"))));
-  if (pathname === "/translate") return Response.json({ text: "bad-text", usd: 0 });
+  if (pathname === "/translate") return Response.json({ ticket: "t", body: { model: "deepseek-flash" }, rates: {}, canned: { text: "bad-text", waitMs: 0, chars: 99, everyMs: 0 } });
   if (pathname === "/mine") return Response.json(mineList);
   if (pathname === "/stickers") return Response.json({ rev: 1, stickers: pack });
   if (pathname.startsWith("/sticker/")) return Response.json(art);

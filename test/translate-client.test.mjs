@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createWords } from "../public/i18n.js";
+import { ModelError } from "../public/provider-stream.js";
 import { wordsFor } from "../server/language.mjs";
 import { El, openBrowser } from "./fake-dom.mjs";
 
@@ -13,13 +14,18 @@ const { createFeed } = await import("../public/feed.js");
 const { createReplay } = await import("../public/replay.js");
 
 const posts = [], asked = [];
-let order = () => ({ provider: "p", model: "m", apiKey: "k" }), reply = () => say({ text: "Hello", usd: 0.0002 });
+const HOW = { provider: "p", model: "m" }, RATES = { input: 1, cached: 1, output: 1 };
+let order = () => HOW, reply = null;
 const say = (body, status = 200) => new Response(JSON.stringify(body), { status });
-const fresh = () => { posts.length = asked.length = 0; return createTranslations({ words, order: () => order(), askKey: (how) => asked.push(how), post: async (body) => { posts.push(body); return reply(); } }); };
+// What the model answers, or how that fails; `usd` is what it cost.
+const model = ({ text, err, usd }) => () => { answer = async (provider, body, { onText }) => { if (err) throw err; onText(text); return { usage: usd ? { inputTokens: usd * 1e6, cachedTokens: 0, outputTokens: 0 } : null, finish: "stop" }; }; return say({ ticket: "t", body: { model: "m" }, rates: RATES }); };
+let answer = null;
+reply = model({ text: "Hello", usd: 0.0002 });
+const fresh = () => { posts.length = asked.length = 0; return createTranslations({ words, order: () => order(), askKey: (how) => asked.push(how), post: async (path, body) => { assert.equal(path, "/translate"); posts.push(body); return reply(); }, ask: (...question) => answer(...question) }); };
 const settle = () => sleep(5);
 const parts = (el) => ({ news: el.children[0], change: el.children[1], button: el.children[2] });
 const click = async (el) => { parts(el).button.onclick(); await settle(); };
-const wait = () => { let go; const gate = new Promise((r) => { go = r; }); reply = async () => { await gate; return say({ text: "Hello", usd: 0.0002 }); }; return go; };
+const wait = () => { let go; const gate = new Promise((r) => { go = r; }); reply = async () => { await gate; return model({ text: "Hello", usd: 0.0002 })(); }; return go; };
 const prompt = Object.assign(new El("q"), { id: "" });
 
 test("a click shows the translation below the original, in its own language and direction, and another click folds it away", async () => {
@@ -28,7 +34,7 @@ test("a click shows the translation below the original, in its own language and 
   assert.ok(prompt.id);
   assert.equal(button.getAttribute("aria-describedby"), prompt.id, "which prompt it is about");
   await click(el);
-  assert.deepEqual(posts, [{ rev: 7, lang: "en", provider: "p", model: "m", apiKey: "k" }], "the number of the change, never its text");
+  assert.deepEqual(posts, [{ rev: 7, lang: "en", provider: "p", model: "m" }], "the number of the change, never its text");
   const [text, cost] = news.children;
   assert.deepEqual([text.textContent, text.lang, text.dir], ["Hello", "en", "ltr"]);
   assert.match(cost.textContent, /\$0\.0002/);
@@ -41,7 +47,7 @@ test("a click shows the translation below the original, in its own language and 
 });
 
 test("a translation is only ever text", async () => {
-  reply = () => say({ text: "<img src=x onerror=alert(1)>" });
+  reply = model({ text: "<img src=x onerror=alert(1)>" });
   const el = fresh()(1, prompt);
   await click(el);
   assert.equal(el.find("img").length, 0);
@@ -64,21 +70,21 @@ test("while it is on its way that is said, and nobody asks twice, wherever the s
 });
 
 test("without a key nothing is sent; the panel opens, and this one goes on once there is a key", async () => {
-  reply = () => say({ text: "Hello" });
+  reply = model({ text: "Hello" });
   order = () => null;
   const el = fresh()(7, prompt);
   await click(el);
   assert.deepEqual([posts.length, asked.length, asked[0].word, parts(el).news.textContent], [0, 1, null, ""]);
-  order = () => ({ apiKey: "k" });
+  order = () => HOW;
   await asked[0].ready();
   assert.equal(posts.length, 1);
   assert.equal(parts(el).news.children[0].textContent, "Hello");
 });
 
 test("every refusal and failure says why and what it cost, can be tried again, and trouble with the key leads to the panel", async () => {
-  const ends = [[() => say({ error: "fast" }, 429), "too-fast"], [() => say({ error: "down" }, 410), "stage-gone"], [() => say({ error: "key" }, 400), "key-bad", "key-bad"], [() => say({ error: "rev" }, 404), "retry"],
-    [() => { throw new Error("offline"); }, "retry"], [() => say({ why: "timeout" }), "why-timeout"], [() => say({ why: "model-rate" }), "why-model-rate"],
-    [() => say({ why: "model-key" }), "why-model-key", "key-bad"], [() => say({ why: "model-balance" }), "why-model-balance", "key-empty"]];
+  const ends = [[() => say({ error: "fast" }, 429), "too-fast"], [() => say({ error: "down" }, 410), "stage-gone"], [() => say({ error: "rev" }, 404), "retry"],
+    [() => { throw new Error("offline"); }, "retry"], [model({ err: new ModelError("rate") }), "why-model-rate"],
+    [model({ err: new ModelError("key") }), "why-model-key", "key-bad"], [model({ err: new ModelError("balance") }), "why-model-balance", "key-empty"]];
   const el = fresh()(7, prompt), { news, change, button } = parts(el);
   for (const [answer, word, key] of ends) {
     reply = answer;
@@ -87,16 +93,16 @@ test("every refusal and failure says why and what it cost, can be tried again, a
     if (key) { change.onclick(); assert.equal(asked.at(-1).word, key); }
   }
   assert.equal(posts.length, ends.length);
-  reply = () => say({ why: "bad-answer", usd: 0.0003 });
+  reply = model({ text: " ", usd: 0.0003 });
   await click(el);
   assert.match(news.textContent, /made no sense.*\$0\.0003/);
-  reply = () => say({ text: "Hello" });
+  reply = model({ text: "Hello" });
   await asked.at(-1).ready();
   assert.deepEqual([news.children[0].textContent, news.dataset.kind, change.hidden], ["Hello", "", true]);
 });
 
 test("in another language the same prompt is another translation, in that direction", async () => {
-  reply = () => say({ text: "x" });
+  reply = model({ text: "x" });
   const view = fresh();
   await click(view(7, prompt));
   words.use(wordsFor("ar"));

@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { DRAW_MS } from "../public/errand.js";
 import { TABLES } from "../server/language.mjs";
 import { createReactions, SITE_BYTES, VIEWER_BYTES } from "../server/reactions.mjs";
 import { readSticker, WHYS } from "../server/sticker-check.mjs";
 import { openPack } from "../server/sticker-disk.mjs";
 import { createStudio, MAX_ANSWER } from "../server/sticker-studio.mjs";
+import { createTickets, WAY_MS } from "../server/tickets.mjs";
 import { createPack, newId, NEWS_MS } from "../server/stickers.mjs";
 
 const SVG = `<svg viewBox="0 0 9 9"><circle r="4"><animate attributeName="r" values="1;4;1" dur="1s"/></circle></svg>`;
@@ -97,60 +98,69 @@ test("pack, makers and counts are there after a restart, and what has left is fo
   assert.throws(() => openPack(log), SyntaxError, "a damaged file is not taken for an empty pack");
 });
 
-function studio(options = {}) {
-  const added = [], pack = createStudio({ add: (one) => added.push(one), ...options });
-  const make = (author, draw) => { const lines = []; return { lines, end: pack.make({ author, prompt: `for ${author}`, cook: { draw }, tell: (line) => lines.push(line) }) }; };
-  return { added, make };
+function studio({ now, ...options } = {}) {
+  const added = [], tickets = createTickets({ now }), pack = createStudio({ add: (one) => added.push(one), tickets, ...options });
+  return { added, tickets, pack, order: (author) => pack.order({ author, prompt: `for ${author}`, provider: "deepseek", model: "deepseek-flash" }) };
 }
-const answer = (text) => async function* ({ onUsage }) { for (let i = 0; i < text.length; i += 9) yield text.slice(i, i + 9); onUsage({ usd: 0.001 }); };
-const fails = (error) => async function* () { yield "<svg"; throw error; };
-const quiet = (t) => t.mock.method(console, "warn", () => {});
+const USAGE = { inputTokens: 1000, cachedTokens: 0, outputTokens: 2000 };
 
-test("its maker hears every step, and the id before anything else", async () => {
-  const { added, make } = studio();
-  const slow = async function* (order) { yield "<svg "; await sleep(600); yield* answer(SVG.slice(5))(order); };
-  const { lines, end } = make("ann", slow);
-  await end;
-  assert.match(lines[0].id, /^~/);
-  assert.deepEqual([...new Set(lines.slice(1).map((l) => l.stage))], ["thinking", "drawing", "live"]);
-  assert.deepEqual(lines.at(-1), { stage: "live", usd: 0.001 });
-  assert.deepEqual(added, [{ id: lines[0].id, by: "ann", name: "for ann", art }]);
+test("the maker gets a question and a ticket, and what it brings is in the pack under its id", () => {
+  const { added, tickets, pack, order } = studio(), { id, ticket, body, ...more } = order("ann");
+  assert.deepEqual(more, {}, "nothing is written beforehand");
+  assert.match(id, /^~/);
+  assert.equal(body.model, "deepseek-flash");
+  assert.ok(JSON.stringify(body.messages).includes("for ann"));
+  assert.equal(tickets.open(ticket, "gemini"), null);
+  assert.equal(tickets.open(ticket, "deepseek").size, "write", "it is good for a tunnel to the provider that was chosen");
+  const { ok, usd } = pack.done("ann", { ticket, text: SVG, usage: USAGE });
+  assert.equal(ok, true);
+  assert.ok(usd > 0);
+  assert.deepEqual(added, [{ id, by: "ann", name: "for ann", art }]);
 });
 
-test("each way to fail has its own reason, and nothing gets into the pack", async (t) => {
-  quiet(t);
-  const { added, make } = studio({ limitMs: 200 });
-  const never = async function* ({ signal }) { await sleep(5000, undefined, { signal }); yield ""; };
-  const cases = [
-    [answer("No."), "declined"], [answer("<svg>"), "unreadable"], [answer(SVG.replaceAll("circle", "script")), "not-allowed"], [answer(`<svg viewBox="0 0 9 9"><circle r="4"/></svg>`), "still"],
-    [answer("x".repeat(MAX_ANSWER + 9)), "too-big"], [fails(Object.assign(new Error(), { kind: "other", detail: "stream ended with length" })), "too-big"],
-    [fails(Object.assign(new Error(), { kind: "key" })), "model-key"], [fails(Object.assign(new Error(), { kind: "balance" })), "model-balance"], [fails(Object.assign(new Error(), { kind: "rate" })), "model-rate"],
-    [fails(new Error("sk-secret")), "broken"], [never, "timeout"],
-  ];
-  for (const [draw, why] of cases) {
-    const { lines, end } = make("ann", draw);
-    await end;
-    assert.deepEqual([lines.at(-1).stage, lines.at(-1).why], ["failed", why]);
-    assert.equal(JSON.stringify(lines).includes("sk-secret"), false);
+test("a ticket is good for one drawing, of its maker alone, and not for ever", () => {
+  let time = 0;
+  const { added, tickets, pack, order } = studio({ now: () => time }), { ticket } = order("ann");
+  assert.equal(pack.done("bob", { ticket, text: SVG }), "gone");
+  for (const wrong of [{ text: 1 }, {}, { text: SVG, usage: { inputTokens: -1, cachedTokens: 0, outputTokens: 0 } }]) assert.equal(pack.done("ann", { ticket, ...wrong }), "bad");
+  assert.equal(pack.done("ann", { ticket, text: SVG }).ok, true);
+  for (let i = 0; i < 3; i++) assert.equal(pack.done("ann", { ticket, text: SVG }), "gone");
+  assert.equal(added.length, 1);
+  for (const none of [undefined, null, "x", "constructor"]) assert.equal(pack.done("ann", { ticket: none, text: SVG }), "gone");
+  const other = tickets.give({ author: "ann", tab: null, job: "j", step: "write", size: "write", provider: "deepseek", limitMs: 1000 });
+  assert.equal(pack.done("ann", { ticket: other, text: SVG }), "gone", "a ticket for something else draws nothing");
+  const late = order("ann");
+  time = DRAW_MS + WAY_MS;
+  assert.equal(pack.done("ann", { ticket: late.ticket, text: SVG }), "gone");
+  assert.equal(added.length, 1);
+});
+
+test("whatever a browser brings is looked through, and each way to fail has its own reason", (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { added, pack, order } = studio();
+  const cases = [["No.", "declined"], ["<svg>", "unreadable"], [SVG.replaceAll("circle", "script"), "not-allowed"], [SVG.replace("<circle", "<circle onclick='alert(1)'"), "not-allowed"], [`<svg viewBox="0 0 9 9"><circle r="4"/></svg>`, "still"],
+    [SVG + "x".repeat(MAX_ANSWER), "too-big"], ["", "declined"]];
+  for (const [text, why] of cases) {
+    const said = pack.done("ann", { ticket: order("ann").ticket, text, usage: USAGE });
+    if (text.includes("onclick") && said.ok) { assert.equal(JSON.stringify(added.pop()).includes("alert"), false); continue; } // It is left out.
+    assert.equal(said.why, why);
+    assert.ok(said.usd > 0);
     for (const words of Object.values(TABLES)) assert.ok(words[`sticker-${why}`] ?? words[`why-${why}`], why);
   }
   assert.equal(added.length, 0);
   for (const why of WHYS) assert.ok(cases.some(([, w]) => w === why), why);
 });
 
-test("one for each person, a fixed number at once, and the others know how many are ahead", async () => {
-  const { added, make } = studio({ most: 1 });
-  let go;
-  const gate = new Promise((r) => { go = r; });
-  const wait = async function* (order) { await gate; yield* answer(SVG)(order); };
-  const [ann, bob, cid] = ["ann", "bob", "cid"].map((who) => make(who, wait));
-  assert.equal(make("ann", wait).end, "busy");
-  assert.equal(make("bob", wait).end, "busy");
-  assert.deepEqual([bob.lines.at(-1), cid.lines.at(-1)], [{ stage: "queued", ahead: 0 }, { stage: "queued", ahead: 1 }]);
-  for (let i = 0; i < 98; i++) assert.notEqual(make(`p${i}`, wait).end, "full");
-  assert.equal(make("one too many", wait).end, "full");
-  go();
-  await Promise.all([ann.end, bob.end, cid.end]);
-  assert.deepEqual(added.slice(0, 3).map((one) => one.by), ["ann", "bob", "cid"]);
-  assert.ok(cid.lines.some((l) => l.stage === "queued" && l.ahead === 0));
+test("a fixed number is drawn at once, and a place is free again once it is brought, given up or late", (t) => {
+  t.mock.method(console, "warn", () => {});
+  let time = 0;
+  const { tickets, pack, order } = studio({ most: 2, now: () => time }), [a] = [order("ann"), order("bob")];
+  assert.equal(pack.isFull, true);
+  pack.done("ann", { ticket: a.ticket, text: "" });
+  assert.equal(pack.isFull, false);
+  order("cid");
+  assert.equal(pack.isFull, true);
+  time = DRAW_MS + WAY_MS;
+  tickets.tick();
+  assert.equal(pack.isFull, false);
 });

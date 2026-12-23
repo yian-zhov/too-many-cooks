@@ -47,7 +47,8 @@ const knock = (site, ticket) => new Promise((resolve, reject) => {
 test("a page that still sends its key is told that it is old, and nothing comes of it", { timeout: 40_000 }, async (t) => {
   const all = await open(t);
   for (const apiKey of [KEY, "", null]) {
-    for (const [path, body] of [["/prompt", { prompt: "a cat", ...CHOICE }], ["/prompt", { again: "x", ...CHOICE }], ["/take", { id: "x", n: 0, tab: "one" }], ["/answer", { ticket: "x", at: 0, text: "" }], ["/shared", { ops: [] }]]) {
+    for (const [path, body] of [["/prompt", { prompt: "a cat", ...CHOICE }], ["/prompt", { again: "x", ...CHOICE }], ["/take", { id: "x", n: 0, tab: "one" }], ["/answer", { ticket: "x", at: 0, text: "" }], ["/shared", { ops: [] }],
+      ["/sticker", { prompt: "a cat", ...CHOICE }], ["/sticker/done", { ticket: "x", text: "" }], ["/translate", { rev: 1, lang: "de", ...CHOICE }], ["/key-ticket", { provider: "deepseek" }], ["/key", { provider: "deepseek" }], ["/vote", {}], ["/nowhere", {}]]) {
       assert.deepEqual(await all.send(path, { ...body, apiKey }), [400, { error: "old" }], path);
     }
   }
@@ -155,4 +156,14 @@ test("what is taken down while a question waits is not in it any more, and a pro
   assert.doesNotMatch(JSON.stringify((await all.take(cat, "write"))[1].body), /bad/, "nor if the same tab asks once more");
   assert.deepEqual(await all.send("/take", { id: hat, n: used, tab: "one" }), [410, { error: "gone" }]);
   await until(() => all.jobOf(hat).stage === "gone", "its author is told");
+});
+
+test("with real models no answer is ever written beforehand", { timeout: 40_000 }, async (t) => {
+  const all = await open(t), id = await all.prompt("a cat");
+  await all.question(id, "plan");
+  const { n } = all.news.jobs.find((j) => j.id === id).ask;
+  const asked = [await all.send("/take", { id, n, tab: "one" }), await all.send("/sticker", { prompt: "a cat", ...CHOICE })];
+  assert.deepEqual(asked.map(([status, said]) => [status, "body" in said, "ticket" in said, "canned" in said]), [[200, true, true, false], [200, true, true, false]]);
+  all.seen.close();
+  await all.run.stop();
 });

@@ -8,8 +8,11 @@ export const DONE_MS = 600_000; // How long an answer that was brought is known,
 
 const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
 
+// Longer than the browser gives its model, so that an answer of the last moment still arrives.
+export const WAY_MS = 10_000;
+
 // The tokens a browser says an answer took, null if it does not know, or undefined if that cannot be. They end up on its own player's bill.
-function readUsage(raw) {
+export function readUsage(raw) {
   if (raw === undefined || raw === null) return null;
   const { inputTokens, cachedTokens, outputTokens } = raw;
   return [inputTokens, cachedTokens, outputTokens].every(isCount) && cachedTokens <= inputTokens ? { inputTokens, cachedTokens, outputTokens } : undefined;

@@ -1,5 +1,5 @@
-// Loaded into a server under test with --import: its requests to providers go to the fake one at FAKE_MODEL,
-// and each call of the model gets CALL_MS, three seconds if that is not given, instead of the kitchen's own limits.
+// Loaded with --import into a server under test, or into the eval, whose requests to providers then go to the fake one at FAKE_MODEL.
+// Each call of the model gets CALL_MS, three seconds if that is not given, instead of the kitchen's own limits.
 import crypto from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";

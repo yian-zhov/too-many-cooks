@@ -52,7 +52,7 @@ const STOPPED = { stage: "gone", html: "", tail: "" }; // Its code may be that o
 // `tryOut({ jobId, author, html, check, was, box, signal })` plays a change and resolves to what readTrial in server/trials.mjs says, or to null if nobody can.
 // `pace(person)` counts one more prompt of { author, address } and returns null, or says why that is too fast; see createShares.
 // `absent()` are the ids of the jobs whose player is not there to answer; see absence.mjs.
-// A cook is { triage(order), write(order) }; see tools/key-cook.mjs and server/remote-cook.mjs.
+// A cook is { triage(order), write(order) }; see server/remote-cook.mjs.
 export function createKitchen({ world, burners = STOVE.site, now = Date.now, dryRun, faultsOf = () => [], tryOut = async () => null, pace = () => null, absent = () => [] }) {
   const jobs = new Map();
   // job id -> { cook, last, address, stop, uses, gone, back, left, awayMs, offMs }, until it is done. It never becomes part of the job, which others see: a cook holds its player's key.

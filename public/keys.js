@@ -10,26 +10,26 @@ export function createKeys({ providers, storage }) {
     return { provider, model: provider.models.find((m) => m.id === saved.model) ?? provider.models[0] };
   }
 
+  // The same as the server wants it.
+  function picked() {
+    const { provider, model } = choice();
+    return { provider: provider.id, model: model.id };
+  }
+
   return {
-    choice,
+    choice, picked,
     choose: (provider, model) => storage.setItem("model", JSON.stringify({ provider, model })),
     has: (provider) => storage.getItem(keyOf(provider)) !== null,
     save: (provider, key) => storage.setItem(keyOf(provider), key),
-    // All of them, only to see that none leaves this browser by another way than order() and of().
+    // All of them, only to see that none leaves this browser by another way than of().
     all: () => providers.map(({ id }) => storage.getItem(keyOf(id))).filter((key) => key !== null),
     forget: (provider) => storage.removeItem(keyOf(provider)),
     // The saved key of a provider or null, for ask.js.
     of: (provider) => storage.getItem(keyOf(provider)),
-    // What goes with a prompt that this browser asks the model for itself, or null without a key. The key stays here.
+    // What goes with everything that is asked of the model, or null without a key. The key stays here.
     chosen() {
-      const { provider, model } = choice();
-      return storage.getItem(keyOf(provider.id)) === null ? null : { provider: provider.id, model: model.id };
-    },
-    // What goes with a prompt that the server asks the model for, or null without a key.
-    order() {
-      const { provider, model } = choice();
-      const apiKey = storage.getItem(keyOf(provider.id));
-      return apiKey === null ? null : { provider: provider.id, model: model.id, apiKey };
+      const { provider } = choice();
+      return storage.getItem(keyOf(provider.id)) === null ? null : picked();
     },
   };
 }

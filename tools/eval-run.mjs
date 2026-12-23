@@ -11,16 +11,18 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { THEME } from "../public/place.js";
+import { DRAW_MS, whyOf } from "../public/errand.js";
 import { ModelError } from "../public/provider-stream.js";
 import { writeMessages, triageMessages } from "../server/context.mjs";
 import { createKitchen } from "../server/kitchen.mjs";
 import { PROVIDERS } from "../server/menu.mjs";
-import { costOf, ratesFor } from "../server/prices.mjs";
+import { costOf } from "../public/cost.js";
+import { ratesFor } from "../server/prices.mjs";
 import { MAX_OUTPUT_TOKENS, MAX_PLAN_TOKENS, MAX_STICKER_TOKENS, MAX_THINKING_OUTPUT_TOKENS } from "../server/questions.mjs";
 import { createSandbox } from "../server/sandbox/index.mjs";
 import { movableOn } from "../server/moves.mjs";
 import { stickerMessages } from "../server/sticker-rules.mjs";
-import { createStudio } from "../server/sticker-studio.mjs";
+import { readDrawing } from "../server/sticker-studio.mjs";
 import { readTrial, verdictOf } from "../server/trials.mjs";
 import { readTriage } from "../server/triage.mjs";
 import { ME } from "./eval-scenes.mjs";
@@ -102,13 +104,19 @@ function watched({ cook, model, purse, deadline, step, planOnly }) {
   };
 }
 
-// One sticker, through the site's own studio. The model's whole answer is in the call's `text`.
+// One sticker, looked through as the site does it. The model's whole answer is in the call's `text`.
 async function runSticker({ testCase, model, cook, purse, deadline }) {
   const [{ prompt }] = testCase.steps, step = { prompt, plan: null, calls: [], faults: [], trials: [] }, started = performance.now();
-  let end;
-  await createStudio({ add() {} }).make({ author: ME, prompt, cook: watched({ cook, model, purse, deadline, step }), tell: (line) => { end = line; } });
-  const { stage, why, what } = end;
-  return { steps: [{ ...step, stage, why, what, ms: Math.round(performance.now() - started) }], changed: {} };
+  const signal = AbortSignal.timeout(DRAW_MS);
+  let text = "", end = { stage: "live" };
+  try {
+    for await (const part of watched({ cook, model, purse, deadline, step }).draw({ prompt, signal, onUsage() {} })) text += part;
+    readDrawing(text);
+  } catch (err) {
+    const why = err.why ?? (signal.aborted ? "timeout" : whyOf(err));
+    end = { stage: "failed", why: why === "length" ? "too-big" : why, what: err.what };
+  }
+  return { steps: [{ ...step, ...end, ms: Math.round(performance.now() - started) }], changed: {} };
 }
 
 // One case from beginning to end, on a site of its own.

@@ -26,7 +26,7 @@ test("a key that a visitor puts anywhere else gets into no list, no file, no log
 
   for (const [kind, key] of Object.entries(LOST)) {
     for (const text of [key, `my key is ${key}, thanks`, `line\n${key}`]) assert.deepEqual(await send("/prompt", { prompt: text, page: "home", ...CHOICE }), REFUSED, kind);
-    assert.deepEqual(await send("/sticker", { prompt: key, ...CHOICE, apiKey: MINE }), REFUSED);
+    assert.deepEqual(await send("/sticker", { prompt: key, ...CHOICE }), REFUSED);
     assert.deepEqual(await send("/report", { kind: "piece", id: jobId, reason: "other", note: `he took ${key}` }), REFUSED);
     assert.deepEqual(await send("/broke", { run: version, error: `Error: ${key}` }), REFUSED);
     assert.deepEqual(await send("/call", { piece: "home/box", name: "keep", args: JSON.stringify([key]) }), REFUSED);

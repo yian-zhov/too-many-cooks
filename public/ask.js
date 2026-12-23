@@ -1,4 +1,5 @@
 // Asks a model with the player's own key, from this browser. The key goes from here to ask-worker.js and to nobody else.
+import { playCanned } from "./canned.js";
 import { LineError } from "./provider-ask.js";
 import { ModelError } from "./provider-stream.js";
 
@@ -45,7 +46,9 @@ export function createAsk({ keyOf, post, open = () => new Worker("/ask-worker.js
   return {
     // `body` is the whole request as our server made it, and `ticket` is for its one tunnel. Calls onText with each part of the answer and
     // resolves to { usage, finish }, see provider-stream.js. Throws a ModelError, or a LineError if the tunnel broke.
-    async ask(provider, body, { ticket, signal, onText = () => {} }) {
+    // In the demo the answer has come with the question, as `canned`. It is played, and there is no key and no tunnel.
+    async ask(provider, body, { ticket, canned, signal, onText = () => {} }) {
+      if (canned) return playCanned(canned, { signal, onText });
       const apiKey = keyOf(provider);
       if (apiKey === null) throw new ModelError("key");
       return call({ ask: { provider, body, apiKey, ticket } }, { signal, onText });

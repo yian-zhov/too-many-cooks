@@ -132,8 +132,7 @@ test("a stranger's words stay words", () => {
 });
 
 test("the demo's sticker passes, and the model is told of every element that may be used", async () => {
-  let text = "";
-  for await (const part of drawDemo({ prompt: "cat", pace: 0 })) text += part;
+  const { text } = drawDemo({ prompt: "cat", pace: 0 });
   assert.equal(whyOf(text), "taken");
   for (const tag of "g defs path circle ellipse rect line polyline polygon text clipPath linearGradient radialGradient stop animate animateTransform".split(" ")) assert.match(STICKER_RULES, new RegExp(`\\b${tag}\\b`));
 });

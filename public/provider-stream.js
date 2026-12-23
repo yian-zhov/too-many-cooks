@@ -1,5 +1,5 @@
 // What a provider answers: the text as it comes, the tokens it took, why it ended, and what went wrong.
-// For whoever holds a key: the player's browser, and tools/key-cook.mjs. It needs nothing but what browsers and Node both have.
+// For whoever holds a key: the player's browser, and the eval. It needs nothing but what browsers and Node both have.
 const MESSAGES = {
   key: "the model refused the API key",
   balance: "the model account is out of credit",

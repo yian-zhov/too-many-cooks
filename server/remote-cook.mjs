@@ -41,9 +41,10 @@ const errorOf = ({ why, error }) => {
 // What the kitchen gets if a tab has lost its tunnel in the middle: nothing is wrong with the question, so it may be asked again.
 const lostLine = () => Object.assign(new Error("the tunnel broke"), { kind: "lost" });
 
-// `tick()` has to be called now and then, like that of the tickets.
-export function createRemoteCooks({ tickets, now = Date.now }) {
-  const waiting = new Map(); // job id -> { jobId, author, n, step, size, provider, body, most, askedAt, until, inbox, tab, takenAt, ticket }
+// `tick()` has to be called now and then, like that of the tickets. `demo` has the demo's answers, which then go along with each question as
+// `canned`, or is null.
+export function createRemoteCooks({ tickets, demo = null, now = Date.now }) {
+  const waiting = new Map(); // job id -> { jobId, author, n, step, size, provider, question, most, askedAt, until, inbox, tab, takenAt, ticket }
 
   // Takes a question off the board. What its ticket was good for ends here.
   function drop(ask) {
@@ -64,9 +65,9 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
   }
 
   // Puts up a question and yields its answer. If `signal` aborts, or the reader has had enough, the question is off at once.
-  async function* asking({ jobId, author, n, step, size, provider, choice, body, most, signal, onUsage }) {
+  async function* asking({ jobId, author, n, step, size, provider, choice, question, most, signal, onUsage }) {
     signal.throwIfAborted();
-    const ask = { jobId, author, n, step, size, provider, body, most, askedAt: now(), until: now() + LIMITS_MS[size], inbox: createInbox(), tab: null, takenAt: null, ticket: null };
+    const ask = { jobId, author, n, step, size, provider, question, most, askedAt: now(), until: now() + LIMITS_MS[size], inbox: createInbox(), tab: null, takenAt: null, ticket: null };
     const stop = () => { drop(ask); ask.inbox.close({ error: signal.reason }); };
     signal.addEventListener("abort", stop, { once: true });
     waiting.set(jobId, ask);
@@ -86,16 +87,20 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
     cookFor({ author, provider, model }) {
       const { choice } = choiceOf(provider, model), questions = createQuestions({ provider, model });
       let n = 0;
-      const ask = (step, size, question, { signal, onUsage, renew = () => ({}), ...order }) => asking({
-        jobId: order.jobId, author, n: ++n, step, size, provider, choice, most: step === "plan" ? ANSWER_CHARS.plan : ANSWER_CHARS.write, signal, onUsage, body: () => question({ ...order, ...renew() }),
+      const ask = (step, size, call, { signal, onUsage, renew = () => ({}), ...order }) => asking({
+        jobId: order.jobId, author, n: ++n, step, size, provider, choice, most: step === "plan" ? ANSWER_CHARS.plan : ANSWER_CHARS.write, signal, onUsage,
+        question() {
+          const now = { ...order, ...renew() };
+          return { body: questions[call](now), ...(demo && { canned: demo[call](now) }) };
+        },
       });
       return {
         async triage(order) {
           let text = "";
-          for await (const part of ask("plan", "plan", questions.triage, order)) text += part;
+          for await (const part of ask("plan", "plan", "triage", order)) text += part;
           return text;
         },
-        write: (order) => ask(order.fix ? "mend" : "write", order.plan.think ? "think" : "write", questions.write, order),
+        write: (order) => ask(order.fix ? "mend" : "write", order.plan.think ? "think" : "write", "write", order),
       };
     },
 
@@ -105,7 +110,7 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
       return ask ? { n: ask.n, step: ask.step } : null;
     },
 
-    // A tab comes for question `n` of the job `id`. Returns { is: "ok", ticket, provider, body }, "taken" if another tab was first, "gone" or "bad".
+    // A tab comes for question `n` of the job `id`. Returns { is: "ok", ticket, provider, body }, with `canned` in the demo, "taken" if another tab was first, "gone" or "bad".
     // The same tab gets the same again, because the reply may have been lost on the way. If its tunnel has closed since, the ticket is no
     // good for another one: then this is "gone", and the kitchen puts the question up anew, with the next number.
     take(author, { id, n, tab }) {
@@ -118,11 +123,11 @@ export function createRemoteCooks({ tickets, now = Date.now }) {
         ask.inbox.close({ error: lostLine() });
         return { is: "gone" };
       }
-      if (ask.ticket) return { is: "ok", ticket: ask.ticket, provider: ask.provider, body: ask.body() };
-      const { jobId, step, size, provider, most, until, inbox } = ask, body = ask.body();
+      if (ask.ticket) return { is: "ok", ticket: ask.ticket, provider: ask.provider, ...ask.question() };
+      const { jobId, step, size, provider, most, until, inbox } = ask, question = ask.question();
       const ticket = tickets.give({ author, tab, job: jobId, step, size, provider, most, limitMs: until - now(), onText: inbox.push, onOver: (over) => settle(ask, over) });
       waiting.set(jobId, { ...ask, tab, takenAt: now(), ticket });
-      return { is: "ok", ticket, provider, body };
+      return { is: "ok", ticket, provider, ...question };
     },
 
     // Every question that waits, for the kitchen: who came for it and when, and how the tunnel is. No tickets, and nothing of what is asked.

@@ -1,27 +1,37 @@
 // The button that puts one prompt of the list into the viewer's language, with the viewer's own model and key.
 // What comes back is kept in this page's memory only, so each prompt is asked for once until the page is reloaded.
-const REFUSED = { fast: "too-fast", down: "stage-gone", key: "key-bad" };
-const KEY_TROUBLE = { "key-bad": "key-bad", "why-model-key": "key-bad", "why-model-balance": "key-empty" };
+import { costOf } from "./cost.js";
+import { runErrand, TRANSLATE_MS } from "./errand.js";
+
+export const MAX_CHARS = 1500; // of a translation; a prompt has 280 at most, and Chinese grows about fourfold in German or Thai
+const REFUSED = { fast: "too-fast", down: "stage-gone" };
+const KEY_TROUBLE = { "why-model-key": "key-bad", "why-model-balance": "key-empty" };
 
 const make = (tag, text = "") => Object.assign(document.createElement(tag), { textContent: text });
 let ids = 0;
 
-// `post(body)` sends the question, `order()` is the model and key or null, `askKey({ word, ready })` opens the panel.
-export function createTranslations({ words, post, order, askKey }) {
+// Asks our server for the question and the player's model for the answer, which is told to nobody. Resolves to { text, usd } or { word, usd }.
+export async function translated({ post, ask }, { rev, lang }, chosen) {
+  try {
+    const res = await post("/translate", { rev, lang, ...chosen }), asked = await res.json();
+    if (!res.ok) return { word: REFUSED[asked.error] ?? "retry" };
+    const { text = "", usage, why } = await runErrand(ask, chosen, asked, { limitMs: TRANSLATE_MS });
+    const usd = usage ? costOf(usage, asked.rates) : undefined, line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+    if (why && why !== "length") return { word: `why-${why}`, usd };
+    return why || !line || line.length > MAX_CHARS ? { word: "why-bad-answer", usd } : { text: line, usd };
+  } catch (e) {
+    console.warn(e.message);
+    return { word: "retry" };
+  }
+}
+
+// `post(path, body)` resolves to a Response, `ask` is that of ask.js, `order()` is { provider, model } or null without a key, and
+// `askKey({ word, ready })` opens the panel.
+export function createTranslations({ words, post, ask, order, askKey }) {
   const { t } = words;
   const going = new Map(); // language and change -> a promise that it is over
   const ended = new Map(); // the same -> { text, lang, dir, usd } or { word, usd }
   const opened = new Set(); // the same, for a list that is drawn again
-
-  async function send(body) {
-    try {
-      const { text, why, error, usd } = await (await post(body)).json();
-      return text ? { text, usd } : { word: why ? `why-${why}` : REFUSED[error] ?? "retry", usd };
-    } catch (e) {
-      console.warn(e.message);
-      return { word: "retry" };
-    }
-  }
 
   // The button for change `rev`, and the place for its translation. `prompt` is the element with the original.
   return function translation(rev, prompt) {
@@ -58,7 +68,7 @@ export function createTranslations({ words, post, order, askKey }) {
       if (!going.has(key) && !ended.get(key)?.text) {
         const how = order();
         if (!how) return askKey({ word: null, ready: show });
-        going.set(key, send({ rev, lang, ...how }).then((end) => { ended.set(key, end.text ? { ...end, lang, dir } : end); going.delete(key); }));
+        going.set(key, translated({ post, ask }, { rev, lang }, how).then((end) => { ended.set(key, end.text ? { ...end, lang, dir } : end); going.delete(key); }));
       }
       open = true;
       opened.add(key);

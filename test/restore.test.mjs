@@ -63,15 +63,15 @@ test("what others took from someone is known, and nothing else is", () => {
 });
 
 test("the server restores by private id, once for each request, and not without end", { timeout: 40_000 }, async (t) => {
-  const site = createSite(), { start, post, watch } = site;
+  const site = createSite(), { start, post, browse } = site;
   const [ANN, BOB] = ["private-ann", "private-bob"];
   const dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
   const server = await start(t, dir, { DEMO: "1", DEMO_PACE: "0.01" });
-  const [ann, bob] = [watch(t, ANN), watch(t, BOB)];
+  const [ann, bob] = [browse(t, ANN), browse(t, BOB)];
   const first = () => ann.pieces.find((p) => p.name === "background")?.prompt;
   const restore = async (me, body) => { const res = await post(me, "/restore", body); return [res.status, (await res.json()).error]; };
-  for (const [me, prompt] of [[ANN, "background red"], [BOB, "background blue"]]) { await post(me, "/prompt", { prompt }); await until(() => first() === prompt, prompt); }
+  for (const [me, prompt] of [[ann, "background red"], [bob, "background blue"]]) { await me.ask({ prompt }); await until(() => first() === prompt, prompt); }
   await until(() => ann.taken.length === 1, "ann is told");
   assert.deepEqual([ann.taken[0].rev, ann.taken[0].prompt, bob.taken.length], [1, "background blue", 0]);
   assert.deepEqual(await restore(BOB, { rev: 1 }), [403, "author"]);

@@ -9,7 +9,7 @@ import { createSite, until } from "./site.mjs";
 
 const KEY = "sk-MARKED-key-0123456789", BAD_KEY = "sk-MARKED-bad-9876543210";
 const [ANN, BOB] = ["private-id-of-ann", "private-id-of-bob"];
-const CHOICE = { provider: "deepseek", model: "deepseek-flash" }, ORDER = { ...CHOICE, apiKey: KEY }; // Stickers and translations still come with the key.
+const CHOICE = { provider: "deepseek", model: "deepseek-flash" }, ORDER = { ...CHOICE, apiKey: KEY }; // As a page from before the change sent it.
 const site = createSite(), { start, post, watch, browse } = site;
 
 test("a player's key and private id are found nowhere, whatever becomes of the prompt", { timeout: 70_000 }, async (t) => {
@@ -54,14 +54,16 @@ test("a player's key and private id are found nowhere, whatever becomes of the p
     assert.deepEqual(await refused({ prompt: "never", ...order }), [400, error]);
   }
 
-  // The key check, and its limit.
-  const check = async (me, apiKey) => { const res = await post(me, "/key", { provider: "deepseek", apiKey }); const text = await res.text(); replies.push(text); return [res.status, JSON.parse(text)]; };
-  assert.deepEqual(await check(ANN, KEY), [200, { valid: true }]);
-  assert.deepEqual(await check(ANN, BAD_KEY), [200, { valid: false, kind: "key" }]);
-  const many = await Promise.all(Array.from({ length: 12 }, () => check(ANN, KEY)));
-  assert.ok(many.some(([status]) => status === 429));
-  assert.equal((await check(BOB, KEY))[0], 200, "one person's tries do not lock out another");
-  assert.equal((await post(ANN, "/key", { provider: "evil", apiKey: KEY })).status, 400);
+  // The ticket for a key check, and its limit. The key itself stays in the browser.
+  const check = async (me, body, path = "/key-ticket") => { const res = await post(me, path, body), text = await res.text(); replies.push(text); return [res.status, JSON.parse(text)]; };
+  const [status, given] = await check(ANN, { provider: "deepseek" });
+  assert.deepEqual([status, Object.keys(given)], [200, ["ticket"]]);
+  assert.deepEqual(await check(ANN, { provider: "evil" }), [400, { error: "model" }]);
+  assert.deepEqual(await check(ANN, { provider: "deepseek", apiKey: KEY }), [400, { error: "old" }]);
+  assert.deepEqual(await check(ANN, { provider: "deepseek", apiKey: BAD_KEY }, "/key"), [400, { error: "old" }]);
+  const many = await Promise.all(Array.from({ length: 12 }, () => check(ANN, { provider: "deepseek" })));
+  assert.ok(many.some(([code]) => code === 429));
+  assert.equal((await check(BOB, { provider: "deepseek" }))[0], 200, "one person's tries do not lock out another");
 
   assert.equal(await ask(ANN, "title first"), 202);
   await until(() => bob.pieces.some((p) => p.html.includes("title first")), "success");
@@ -143,7 +145,7 @@ test("a player's key and private id are found nowhere, whatever becomes of the p
   assert.equal(authors.lamp, authors["title first"]);
   assert.notEqual(authors["door blue"], authors["door red"]);
 
-  assert.deepEqual([...seenKeys].sort(), [`Bearer ${BAD_KEY}`, `Bearer ${KEY}`], "the provider did get the keys");
+  assert.deepEqual([...seenKeys].sort(), [`Bearer ${KEY}`], "the provider did get the key");
   const places = { broadcasts: ann.raw + bob.raw + late.raw, history: JSON.stringify(rows), pages: pages.join(), rest: rest.join(), files: files.join(), output: first.out + second.out, replies: replies.join(), questions: [...browsers.values(), again].flatMap((one) => one.replies).join() };
   const sent = [...browsers.values(), again].flatMap((one) => one.posts);
   assert.ok(sent.some(({ path }) => path === "/answer") && !JSON.stringify(sent).includes("MARKED"), "no browser gave its key to our server with a prompt");
@@ -171,23 +173,21 @@ test("a key that draws a sticker, and its maker's private id, are found nowhere 
   const dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
   const first = await start(t, dir, { FAKE_MODEL: baseUrl });
-  const bob = watch(t, BOB);
-  const replies = [];
-  let who = 0;
-  const draw = async (me, prompt, order = ORDER) => {
-    const res = await post(me, "/sticker", { prompt, ...order }), text = await res.text();
-    replies.push(text);
-    return { status: res.status, lines: text.trim().split("\n").map((l) => JSON.parse(l)) };
-  };
-  for (const [order, error] of [[{}, "key"], [{ ...ORDER, apiKey: `${KEY}\n${KEY}` }, "key"], [{ ...ORDER, model: "x" }, "model"]]) assert.deepEqual(await draw(ANN, "never", order), { status: 400, lines: [{ error }] });
-  assert.deepEqual(await draw(ANN, "  "), { status: 400, lines: [{ error: "empty" }] });
-  for (const [prompt, why] of Object.entries({ refused: "model-key", poor: "model-balance", crash: "broken", garbled: "broken", still: "still" })) {
-    const { status, lines } = await draw(`${BOB}-${++who}`, prompt);
-    assert.deepEqual([status, lines.at(-1).stage, lines.at(-1).why], [200, "failed", why]);
+  const bob = watch(t, BOB), players = [];
+  const player = (me) => { const one = browse(t, me, { key: KEY }); players.push(one); return one; };
+  for (const [body, error] of [[{}, "model"], [ORDER, "old"], [{ ...CHOICE, model: "x" }, "model"], [{ ...CHOICE, prompt: "  " }, "empty"]]) {
+    const res = await post(ANN, "/sticker", { prompt: "never", ...body });
+    assert.deepEqual([res.status, await res.json()], [400, { error }]);
   }
-  const { lines } = await draw(ANN, "a cat"), { id } = lines[0];
-  assert.equal(lines.at(-1).stage, "live");
-  assert.ok(lines.at(-1).usd > 0);
+  for (const [i, [prompt, why]] of Object.entries({ refused: "model-key", poor: "model-balance", crash: "broken", garbled: "broken", still: "still" }).entries()) {
+    const end = await player(`${BOB}-${i}`).sticker(prompt);
+    assert.deepEqual([end.stage, end.why], ["failed", why]);
+  }
+  const ann = player(ANN);
+  let id = null;
+  const end = await ann.sticker("a cat", (line) => { id ??= line.id; });
+  assert.equal(end.stage, "live");
+  assert.ok(end.usd > 0);
   const get = async (path) => { const res = await fetch(site.base + path); return [res.status, await res.text(), res.headers]; };
   const [, pack] = await get("/stickers"), [status, art, headers] = await get(`/sticker/${id}`);
   const [one] = JSON.parse(pack).stickers;
@@ -200,8 +200,9 @@ test("a key that draws a sticker, and its maker's private id, are found nowhere 
   assert.equal((await post(BOB, "/react", { page: "home", hits: [["~nobody", 5, 5]] })).status, 400);
   await until(() => bob.raw.includes(`["${id}",2,5,5,6,6]`) && bob.raw.includes(`"uses":[["${id}",2]]`), "it flies, by its id alone, and is counted");
   assert.equal(bob.raw.includes("circle"), false);
-  const flood = await Promise.all(Array.from({ length: 5 }, () => draw(ANN, "a cat")));
-  assert.ok(flood.some((f) => f.status === 409 || f.status === 429));
+  const flood = await Promise.all(Array.from({ length: 5 }, () => ann.sticker("a cat")));
+  assert.ok(flood.some((f) => f.error === "fast"));
+  for (const one of players) one.close();
   bob.close();
   await first.stop();
 
@@ -212,8 +213,7 @@ test("a key that draws a sticker, and its maker's private id, are found nowhere 
 
   const files = await Promise.all((await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")));
   assert.deepEqual([...seenKeys], [`Bearer ${KEY}`]);
-  const places = { broadcasts: bob.raw, pack, art, files: files.join(), output: first.out + second.out, replies: replies.join() };
-  assert.ok(places.output.includes("trouble with [key]"));
+  const places = { broadcasts: bob.raw, pack, art, files: files.join(), output: first.out + second.out, replies: players.flatMap((one) => one.replies).join(), sent: JSON.stringify(players.flatMap((one) => one.posts)) };
   for (const [place, text] of Object.entries(places)) for (const secret of ["MARKED", ANN, BOB]) assert.equal(text.includes(secret), false, `${secret} in ${place}`);
 });
 
@@ -228,54 +228,55 @@ test("a key that translates a prompt is found nowhere either, and only the promp
     if (how === "busy") return res.writeHead(429).end(`slow down ${key}`);
     if (how === "crash") return res.writeHead(500).end(`trouble with ${key}`);
     if (how === "garbled") return res.end(`data: {"oops": ${key}\n\n`);
-    if (how === "slow") return; // Never answers.
     res.end(delta("TRANSLATED") + ending({ prompt_tokens: 1000, total_tokens: 2000 }));
   });
   const dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
-  const prompts = ["a cat", "refused", "poor", "busy", "crash", "garbled", "slow", "taken"];
+  const prompts = ["a cat", "refused", "poor", "busy", "crash", "garbled", "a dog", "taken"];
   const put = (prompt, i) => ({ t: "put", rev: i + 1, at: 1, piece: { page: "home", name: `n${i}`, box: [0, 0, 9, 9], html: "", author: "x", prompt, jobId: `j${i}`, rev: i + 1, at: 1 } });
   const past = [...prompts.map(put), { t: "takedown", rev: 9, at: 1, page: "home", job: "j7", places: ["home/n7"] }];
   await writeFile(join(dir, "events.jsonl"), past.map((e) => `${JSON.stringify(e)}\n`).join(""));
   const first = await start(t, dir, { FAKE_MODEL: baseUrl });
   const bob = watch(t, BOB);
   await until(() => bob.pieces.length === 7, "the page");
-  const replies = [];
-  const ask = async (me, body) => { const res = await post(me, "/translate", { lang: "de", ...ORDER, ...body }), text = await res.text(); replies.push(text); return [res.status, JSON.parse(text)]; };
+  const ask = async (body) => { const res = await post(ANN, "/translate", { lang: "de", ...CHOICE, ...body }); return [res.status, await res.json()]; };
+  for (const [body, status, error] of [[{ rev: 1, apiKey: KEY }, 400, "old"], [{ rev: 1, model: "x" }, 400, "model"], [{ rev: 1, lang: "constructor" }, 400, "lang"], [{ rev: 1, lang: undefined }, 400, "lang"],
+    [{ rev: 99 }, 404, "rev"], [{ text: "my own words", prompt: "my own words" }, 404, "rev"], [{ rev: 8 }, 410, "down"], [{ rev: 9 }, 404, "rev"]]) assert.deepEqual(await ask(body), [status, { error }]);
+  const [, { body: question }] = await ask({ rev: 1, text: "my own words" });
+  assert.equal(JSON.stringify(question).includes("my own words"), false);
 
-  for (const [body, status, error] of [[{ rev: 1, apiKey: "" }, 400, "key"], [{ rev: 1, apiKey: `${KEY}\n${KEY}` }, 400, "key"], [{ rev: 1, model: "x" }, 400, "model"], [{ rev: 1, lang: "constructor" }, 400, "lang"], [{ rev: 1, lang: undefined }, 400, "lang"],
-    [{ rev: 99 }, 404, "rev"], [{ text: "my own words", prompt: "my own words" }, 404, "rev"], [{ rev: 8 }, 410, "down"], [{ rev: 9 }, 404, "rev"]]) assert.deepEqual(await ask(ANN, body), [status, { error }]);
-  assert.equal(sent.length, 0, "nothing of that reached a provider");
-
-  const [status, { text, usd }] = await ask(ANN, { rev: 1, text: "my own words" });
-  assert.deepEqual([status, text], [200, "TRANSLATED"]);
+  const [ann, cid] = [ANN, "private-id-of-cid"].map((me) => browse(t, me, { key: KEY }));
+  const { text, usd } = await ann.translate(1);
+  assert.equal(text, "TRANSLATED");
   assert.ok(usd > 0);
-  assert.equal(JSON.stringify(sent).includes("my own words"), false);
-  for (const [i, why] of ["model-key", "model-balance", "model-rate", "broken", "broken", "timeout"].entries()) assert.deepEqual(await ask(ANN, { rev: i + 2 }), [200, { why }]);
-  const flood = await Promise.all(Array.from({ length: 14 }, () => ask(ANN, { rev: 1 })));
-  assert.ok(flood.some(([code, { error }]) => code === 429 && error === "fast"));
-  assert.equal((await ask(BOB, { rev: 1 }))[0], 200, "one person's clicks do not lock out another");
+  for (const [i, why] of ["model-key", "model-balance", "model-rate", "broken", "broken"].entries()) assert.equal((await ann.translate(i + 2)).word, `why-${why}`);
+  const flood = await Promise.all(Array.from({ length: 14 }, () => ann.translate(1)));
+  assert.ok(flood.some(({ word }) => word === "too-fast"));
+  assert.equal((await cid.translate(1)).text, "TRANSLATED", "one person's clicks do not lock out another");
 
   const history = await (await fetch(`${site.base}/history`)).text();
-  bob.close();
+  for (const one of [bob, ann, cid]) one.close();
   await first.stop();
   const files = await Promise.all((await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")));
   assert.deepEqual([...seenKeys], [`Bearer ${KEY}`]);
-  const places = { broadcasts: bob.raw, history, files: files.join(), output: first.out, replies: replies.join() };
-  assert.ok(places.output.includes("trouble with [key]"));
-  for (const [place, all] of Object.entries(places)) for (const secret of ["MARKED", ANN, BOB, ...(place === "replies" ? [] : ["TRANSLATED"])]) assert.equal(all.includes(secret), false, `${secret} in ${place}`);
+  const places = { broadcasts: bob.raw, history, files: files.join(), output: first.out, replies: [...ann.replies, ...cid.replies].join(), sent: JSON.stringify([ann.posts, cid.posts]) };
+  for (const [place, all] of Object.entries(places)) for (const secret of ["MARKED", ANN, BOB, "TRANSLATED"]) assert.equal(all.includes(secret), false, `${secret} in ${place}`);
 });
 
-test("the demo cook answers only when the server was started for it, and then needs no key", { timeout: 20_000 }, async (t) => {
+test("the demo answers only when the server was started for it, needs no key and opens no tunnel", { timeout: 20_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
   const server = await start(t, dir, { DEMO: "1", DEMO_PACE: "0.01", FAKE_MODEL: "http://127.0.0.1:1" });
   assert.match(await (await fetch(`${site.base}/`)).text(), /"demo":true/);
-  assert.equal((await post(ANN, "/prompt", { prompt: "cat" })).status, 202);
-  const seen = watch(t, BOB);
-  await until(() => seen.pieces.some((p) => p.name === "cat"), "cat");
-  assert.deepEqual(await (await post(BOB, "/translate", { rev: 1, lang: "de" })).json(), { text: "[de] cat" });
-  seen.close();
+  const ann = browse(t, ANN);
+  assert.equal((await ann.ask({ prompt: "cat" })).status, 202);
+  await until(() => ann.pieces.some((p) => p.name === "cat"), "cat");
+  assert.equal((await ann.translate(1)).text, "[de] cat");
+  assert.equal((await ann.sticker("a cat")).stage, "live");
+  const { ticket } = await (await post(ANN, "/key-ticket", { provider: "deepseek" })).json();
+  const socket = new WebSocket(`${site.base.replace("http", "ws")}/wire/deepseek?ticket=${ticket}`);
+  await new Promise((resolve, reject) => { socket.onerror = resolve; socket.onopen = () => reject(new Error("a tunnel")); });
+  ann.close();
   await server.stop();
 });
 

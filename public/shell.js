@@ -50,11 +50,11 @@ const menu = JSON.parse($("menu").textContent);
 
 const STAGE = document.querySelector("meta[name=stage]").content;
 const me = (localStorage.me ??= crypto.randomUUID());
-// Every request with a body goes through here. A key may leave as `apiKey` and in no other way: whatever else is sent, others can read.
+// Every request with a body goes through here. A key never leaves this way: our server has no use for it, and others can read what is sent.
 // What a trial saw comes from a hidden frame and an answer from the model, where nobody can type.
+const UNTYPED = new Set(["/tried", "/answer", "/sticker/done"]);
 async function post(path, body) {
-  const { apiKey: _, ...said } = body;
-  if (path !== "/tried" && path !== "/answer" && watch.stops(said)) {
+  if (!UNTYPED.has(path) && watch.stops(body)) {
     beware.show();
     return Response.json({ error: "secret" }, { status: 400 });
   }
@@ -198,9 +198,8 @@ const lead = createLead({ page: globalThis, frame: () => frame, tell: tellStage 
 $("skip").onclick = () => $(replay.open ? "seek" : "prompt").focus();
 
 const tryMine = trialsFor({ newFrame, post, lend: openLibrary, draftAt: (id) => `/draft?me=${me}&id=${id}` });
-// What sends a request with the player's own key, once there is one: a sticker or a translation.
-const order = () => (menu.demo ? {} : keys.order()), askKey = (how) => panel.open({ wait: true, ...how });
-const offers = createOffers({ flag: report.flag, translator: () => createTranslations({ words, order, askKey, post: (body) => post("/translate", body) }) });
+const askKey = (how) => panel.open({ wait: true, ...how }); // Once there is a key, what waits for it goes on.
+const offers = createOffers({ flag: report.flag, translator: () => createTranslations({ words, order: () => chosen(), askKey, post, ask: (...question) => ask(...question) }) });
 const replay = createReplay({ $, here: () => site.page, words, getJson, translation: offers.below, onView: paint, onSplit: () => { if (ready) tellStage({ split: replay.view.split }); } });
 
 function paint() {
@@ -294,30 +293,22 @@ document.addEventListener("visibilitychange", () => { lastBeat = performance.now
 addEventListener("pagehide", () => ledger.leave());
 addEventListener("pageshow", ({ persisted }) => { if (persisted) ledger.show(!document.hidden); });
 
-// The key is read from storage only in keys.js, and goes only to ask-worker.js. Until everything is asked there, it also goes to /sticker,
-// /translate and /key. The stage never hears of it.
+// The key is read from storage only in keys.js, and goes only to ask-worker.js. Neither our server nor the stage ever hears of it.
 const keys = createKeys({ providers: menu.providers, storage: localStorage });
 const watch = createWatch({ keys: keys.all });
-const { ask } = createAsk({ keyOf: keys.of, post });
+const { ask, check } = createAsk({ keyOf: keys.of, post });
 const awake = createAwake({ document, wakeLock: navigator.wakeLock });
 const asking = createAsking({ ask, post, tab: ledger.id, storage: localStorage, document, onLost: giveBackLost, onBusy(is) {
   awake.keep(is);
   $("answering").hidden = !is;
   fitNotes();
 } });
-const chosen = () => (menu.demo ? {} : keys.chosen()); // What goes with a prompt.
-const panel = createPanel({ $, words, providers: menu.providers, keys, onReady: () => $("ask").requestSubmit(), async check(provider, apiKey) {
-  try {
-    const res = await post("/key", { provider, apiKey });
-    return res.ok ? await res.json() : { valid: false, kind: res.status === 429 ? "rate" : "other" };
-  } catch {
-    return { valid: false, kind: "other" };
-  }
-} });
+const chosen = () => (menu.demo ? keys.picked() : keys.chosen()); // What goes with a prompt, a sticker and a translation. The demo needs no key.
+const panel = createPanel({ $, words, providers: menu.providers, keys, check, onReady: () => $("ask").requestSubmit() });
 $("model").hidden = $("beware-key").hidden = menu.demo; // The demo cook needs neither a model nor a key.
 const beware = createBeware({ $, openPanel: () => panel.open(), report: () => $("flag").onclick(), onClose: () => tellStage({ calm: true }) });
-const stickers = createStickers({ $, words, calm, load: getJson, post: (body) => post("/sticker", body), reactions: () => reactions,
-  order, askKey, mine: { has: (id) => myJobs.has(id), add: remember }, report: (thing) => report.open([thing]),
+const stickers = createStickers({ $, words, calm, load: getJson, post, ask, reactions: () => reactions,
+  order: chosen, askKey, mine: { has: (id) => myJobs.has(id), add: remember }, report: (thing) => report.open([thing]),
   onGone(ids) { ids.forEach((id) => { reactions.drop(id); sky.drop(id); }); report.drop(ids); } });
 
 // My last prompt that came to nothing. It stays until it is clicked or another prompt goes out.
@@ -424,7 +415,7 @@ async function askAgain(id, prompt) {
       asking.add({ id: answer.id, prompt, page: site.page, ...order });
       return "ok";
     }
-    return { gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? wordOf(answer.error) ?? "retry";
+    return { gone: "stage-gone", full: "full" }[answer.error] ?? wordOf(answer.error) ?? "retry";
   } catch (e) {
     console.warn(e.message);
     return "retry";
@@ -578,8 +569,7 @@ async function send() {
     if (left !== prompt && !watch.stops(left)) giveBack(left);
     return beware.show();
   }
-  const back = giveBack(prompt);
-  if (error === "key") return panel.open({ wait: back, word: "key-bad" });
+  giveBack(prompt);
   setBurnt({ prompt, word: error === "full" ? "full" : wordOf(error) ?? "retry" });
 }
 

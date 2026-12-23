@@ -17,21 +17,21 @@ import { createHistory } from "./history.mjs";
 import { renderPage, TABLES, wordsFor } from "./language.mjs";
 import { createLive, RECENT } from "./live.mjs";
 import { sharedAt, tagsFor } from "./share.mjs";
-import { createDemoCook } from "./cook-demo.mjs";
-import { menuFor, PROVIDERS } from "./menu.mjs";
+import { createDemo } from "./cook-demo.mjs";
+import { isOnMenu, menuFor, PROVIDERS } from "./menu.mjs";
 import { addressOf, createAddressMark, loadSalt, publicId } from "./identity.mjs";
 import { createLimiter, createShares, PROMPT_PACE, STICKER_PACE } from "./limiter.mjs";
 import { originsFor } from "./origins.mjs";
 import { createHung } from "./hung.mjs";
 import { createTabs } from "./tabs.mjs";
-import { createTickets } from "./tickets.mjs";
+import { createTickets, WAY_MS } from "./tickets.mjs";
 import { createTrials } from "./trials.mjs";
 import { createTranslator } from "./translate.mjs";
 import { createFaults } from "./faults.mjs";
 import { createReactions, waitFor } from "./reactions.mjs";
 import { ANSWER_CHARS, createRemoteCooks } from "./remote-cook.mjs";
 import { openPack } from "./sticker-disk.mjs";
-import { createStudio } from "./sticker-studio.mjs";
+import { createStudio, MAX_ANSWER } from "./sticker-studio.mjs";
 import { NAME_CHARS } from "./stickers.mjs";
 import { createAdmin, isAdminPath, readAdminKey } from "./admin.mjs";
 import { createDesk } from "./desk.mjs";
@@ -44,8 +44,7 @@ import { REACTIONS } from "../public/reaction-set.js";
 import { STUCK_MS } from "../public/ledger.js";
 import { LIBS } from "../public/libs.js";
 import { HOME, NAME, pageOf } from "../public/place.js";
-import { ModelError } from "../public/provider-stream.js";
-import { checkKey, createKeyCook } from "../tools/key-cook.mjs"; // For stickers, translations and the key check, until the players' browsers ask for those themselves, too.
+import { CHECK_MS } from "../public/provider-ask.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const env = process.env;
@@ -77,13 +76,13 @@ for (const e of events.slice(saved?.rev)) data.apply(e);
 const runner = createRunner({ data, quarantine: (jobId) => world.quarantine(jobId) });
 for (const piece of Object.values(world.pieces)) runner.start(piece);
 const salt = loadSalt(`${LOG}.salt`);
-// Decided once, at startup. A model that fails is never replaced by the demo cook.
-const demoCook = env.DEMO === "1" ? createDemoCook({ pace: Number(env.DEMO_PACE ?? 1) }) : null;
-const MENU = JSON.stringify({ demo: Boolean(demoCook), providers: menuFor(PROVIDERS) }).replaceAll("<", "\\u003c");
+// Decided once, at startup. A model that fails is never replaced by the demo.
+const demo = env.DEMO === "1" ? createDemo({ pace: Number(env.DEMO_PACE ?? 1) }) : null;
+const MENU = JSON.stringify({ demo: Boolean(demo), providers: menuFor(PROVIDERS) }).replaceAll("<", "\\u003c");
 const faults = createFaults({ pieces: () => world.pieces, authorOf: world.authorOf });
 const trials = createTrials({ isHere: (author) => page.isHere(author) });
-// The author's own browser asks the provider for each step of a prompt. The tickets for that are those of the tunnels, too.
-const tabs = createTabs(), tickets = createTickets(), remote = createRemoteCooks({ tickets });
+// The player's own browser asks the provider for everything. The tickets for that are those of the tunnels, too.
+const tabs = createTabs(), tickets = createTickets(), remote = createRemoteCooks({ tickets, demo });
 const kitchen = createKitchen({ world, absent: createAbsence({ remote, tabs }), burners: Number(env.BURNERS ?? STOVE.site), dryRun: runner.dryRun, faultsOf: faults.of, tryOut: trials.ask, pace: createShares(PROMPT_PACE) });
 // At once, a whole page with its backdrop and effects; then one every two seconds.
 const mayRestore = createLimiter({ perSecond: 0.5, burst: MAX_PIECES + 2 });
@@ -93,16 +92,16 @@ const mayReport = createLimiter({ perSecond: 0.2, burst: 10 });
 const mayFlag = createLimiter({ perSecond: 0.1, burst: 5 });
 const siteMayFlag = createLimiter({ perSecond: 5, burst: 100 });
 const mayCall = createLimiter({ perSecond: 10, burst: 20 });
-// Every key check is a request to a provider: a few for each person, and a ceiling for everyone together.
+// Every key check is a tunnel to a provider: a few for each person, and a ceiling for everyone together.
 const mayCheck = createLimiter({ perSecond: 0.2, burst: 6 });
 const siteMayCheck = createLimiter({ perSecond: 5, burst: 50 });
 
 const drawPace = createShares(STICKER_PACE);
 const mayTranslate = createLimiter({ perSecond: 0.5, burst: 10 });
-const translator = createTranslator({ history });
+const translator = createTranslator({ history, tickets, demo });
 const { pack, save: saveUses } = openPack(LOG);
 const packChanged = () => { list = null; }; // What sendPack keeps is out of date.
-const studio = createStudio({ add(sticker) { pack.add(sticker); packChanged(); } });
+const studio = createStudio({ tickets, demo, add(sticker) { pack.add(sticker); packChanged(); } });
 const reactions = createReactions({ knows: (kind) => REACTIONS.has(kind) || pack.has(kind), used: pack.used, news: pack.news });
 const PUBLIC = join(ROOT, "public"), BUILD = buildOf(PUBLIC, MENU);
 const page = createLive({ build: BUILD, world, kitchen, data, history, visit: runner.visit, reactions, goneStickers: () => pack.down, askOf: remote.askOf, boot: randomUUID() });
@@ -129,7 +128,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { runner.cl
 
 const SEALED = "lib/sealed-tls-1.0.0/"; // See tls/build.sh.
 const TYPES = { wasm: "application/wasm", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
-const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "key-shape.js", "own-key.js", "beware.js", "lead.js", "ledger.js", "held.js", "pace.js", "panel.js", "provider-stream.js", "provider-ask.js", "sealed-fetch.js", "ask-worker.js", "ask.js", "asking.js", "awake.js", "light-dismiss.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", `${SEALED}tls.js`, `${SEALED}tls_bg.wasm`, ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
+const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "key-shape.js", "own-key.js", "beware.js", "lead.js", "ledger.js", "held.js", "pace.js", "panel.js", "provider-stream.js", "provider-ask.js", "sealed-fetch.js", "ask-worker.js", "ask.js", "canned.js", "errand.js", "cost.js", "asking.js", "awake.js", "light-dismiss.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", `${SEALED}tls.js`, `${SEALED}tls_bg.wasm`, ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
 const IMPORTS = files.imports(), PAGE = files.addressed(readFileSync(join(PUBLIC, "index.html"), "utf8")).replace("__IMPORTS__", () => IMPORTS);
 // The list of addresses is the only script that may be written into the page itself.
 const MAY_RUN = `; script-src 'self' 'sha256-${createHash("sha256").update(IMPORTS).digest("base64")}';`;
@@ -142,14 +141,16 @@ function inlined(...names) {
 const FRAMES = { "/stage": inlined("stage.html", ...STAGE_PARTS), "/trial": inlined("trial.html", ...TRIAL_PARTS) };
 const STAGE_SCRIPTS = Object.values(FRAMES).flatMap(({ text }) => [...text.toString().matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)].map(([, code]) => createHash("sha256").update(code).digest("base64")));
 // JSON writes a character with up to six, and after a break an answer may come all at once.
-const MAX_BODY = { "/shared": 100_000, "/call": 16_000, "/tried": 16_000, "/answer": ANSWER_CHARS.write * 6 + 1_000 }, MAX_OTHER_BODY = 4_000, MAX_REQUESTS = 40;
+const MAX_BODY = { "/shared": 100_000, "/call": 16_000, "/tried": 16_000, "/answer": ANSWER_CHARS.write * 6 + 1_000, "/sticker/done": MAX_ANSWER * 6 + 1_000 }, MAX_OTHER_BODY = 4_000, MAX_REQUESTS = 40;
 
 const REPORTED = { ok: 200, report: 400, unknown: 404, down: 410, fast: 429 };
 const UNREAD = { rev: 404, down: 410 }; // Why the prompt of a change cannot be translated.
 const REFUSED = { "own-pages": 409, "pages-fast": 429, "site-full": 503, "server-full": 503, "own-prompts": 429, "network-busy": 429, "day-full": 429 }; // See server/pages.mjs.
 const UNSENT = { ...REFUSED, fast: 429 }; // What the kitchen may say of a prompt instead of taking it.
 const TAKEN = { taken: 409, gone: 410, bad: 400 }; // Why a tab does not get the question it came for.
+const UNDRAWN = { gone: 410, bad: 400 }; // Why a drawing is not even looked at.
 const BROUGHT = { ok: 200, gap: 409, gone: 410, bad: 400 }; // What became of a part of an answer.
+const FROM_MODEL = new Set(["/answer", "/sticker/done"]);
 const RESTORED = { ok: 200, author: 403, rev: 404, live: 409, down: 410, fast: 429, ...REFUSED };
 
 const zip = promisify(gzip);
@@ -157,20 +158,6 @@ async function sendBig(req, res, body) {
   const text = JSON.stringify(body);
   if (!takesGzip(req)) return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(text);
   res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "content-encoding": "gzip" }).end(await zip(text, { level: 4 }));
-}
-
-// Draws a sticker while its maker waits: the answer is a line of JSON for each step. It goes on if they leave, because it is paid for.
-function drawSticker(res, author, { prompt, cook }) {
-  let open = true;
-  const early = []; // What is told before it is known that there will be a sticker.
-  const tell = (line) => { if (!open) return; if (res.headersSent) res.write(`${JSON.stringify(line)}\n`); else early.push(line); };
-  const end = studio.make({ author, prompt, cook, tell });
-  if (end === "busy") return send(res, 409, { error: "busy" });
-  if (end === "full") return send(res, 503, { error: "full" });
-  res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
-  early.forEach(tell);
-  res.on("close", () => { open = false; });
-  return end.then(() => { if (open) res.end(); });
 }
 
 // The pack is the same for everyone and changes with every throw, so it is written at most once in two seconds, and when a sticker comes or goes.
@@ -200,26 +187,7 @@ function listFrom(text) {
 
 const isBehindProxy = env.TRUST_CLIENT_IP === "1", markOf = createAddressMark();
 
-// The cook for one prompt, or the code of what is wrong with the order. The demo asks nobody.
-function promptCook(author, { provider, model }) {
-  if (demoCook) return { cook: demoCook };
-  try {
-    return { cook: remote.cookFor({ author, provider, model }) };
-  } catch {
-    return { error: "model" };
-  }
-}
-
-const TAKES_KEY = new Set(["/sticker", "/translate", "/key"]); // Until the players' browsers ask for these themselves, too.
-// The same for a sticker or a translation, which still come with a key.
-function cookFor({ provider, model, apiKey }) {
-  if (demoCook) return { cook: demoCook };
-  try {
-    return { cook: createKeyCook({ provider, model, apiKey }) };
-  } catch (err) {
-    return { error: err instanceof ModelError ? "key" : "model" };
-  }
-}
+const cookFor = (author, { provider, model }) => remote.cookFor({ author, provider, model });
 
 async function handle(req, res) {
   const url = new URL(req.url, site.shell);
@@ -233,17 +201,16 @@ async function handle(req, res) {
     const body = await readJson(req, MAX_BODY[url.pathname] ?? MAX_OTHER_BODY).catch(() => null);
     if (!body) return send(res, 400, { error: "body" });
     // From a page that is older than this server. Its key is not used, kept or written down.
-    if (Object.hasOwn(body, "apiKey") && !TAKES_KEY.has(url.pathname)) return send(res, 400, { error: "old" });
+    if (Object.hasOwn(body, "apiKey")) return send(res, 400, { error: "old" });
     const address = markOf(addressOf(req, isBehindProxy)); // Nothing but this mark goes further.
-    // A key belongs in `apiKey`. In any other place it is a mistake or a trick, and others would read it. Shared data is looked at one by one,
-    // in shared.mjs. What a trial saw comes from a piece alone, and an answer from the model: nobody can type there.
-    const { apiKey: _, ops: __, result: ___, ...said } = body;
-    if (url.pathname !== "/answer" && saysKey(said)) return send(res, 400, { error: "secret" });
+    // A key in what somebody sends is a mistake or a trick, and others would read it. Shared data is looked at one by one, in shared.mjs.
+    // What a trial saw comes from a piece alone, and an answer from the model: nobody can type there.
+    const { ops: _, result: __, ...said } = body;
+    if (!FROM_MODEL.has(url.pathname) && saysKey(said)) return send(res, 400, { error: "secret" });
     if (url.pathname === "/prompt" && Object.hasOwn(body, "again")) {
-      const { cook, error } = promptCook(viewer, body);
-      if (error) return send(res, 400, { error });
+      if (!isOnMenu(body)) return send(res, 400, { error: "model" });
       if (!mayRetry(viewer)) return send(res, 429, { error: "fast" });
-      const id = kitchen.retry(viewer, body.again, cook, address);
+      const id = kitchen.retry(viewer, body.again, cookFor(viewer, body), address);
       if (id === "gone") return send(res, 410, { error: "gone" });
       if (Object.hasOwn(UNSENT, id)) return send(res, UNSENT[id], { error: id });
       return id ? send(res, 202, { id }) : send(res, 503, { error: "full" });
@@ -253,11 +220,10 @@ async function handle(req, res) {
       if (!prompt) return send(res, 400, { error: "empty" });
       const page = body.page ?? HOME;
       if (typeof page !== "string" || !NAME.test(page)) return send(res, 400, { error: "page" });
-      const { cook, error } = promptCook(viewer, body);
-      if (error) return send(res, 400, { error });
+      if (!isOnMenu(body)) return send(res, 400, { error: "model" });
       const no = kitchen.refusal({ author: viewer, address }, page);
       if (no) return send(res, REFUSED[no], { error: no });
-      const id = kitchen.submit(prompt, viewer, cook, page, null, address);
+      const id = kitchen.submit(prompt, viewer, cookFor(viewer, body), page, null, address);
       if (Object.hasOwn(UNSENT, id)) return send(res, UNSENT[id], { error: id });
       return id ? send(res, 202, { id }) : send(res, 503, { error: "full" });
     }
@@ -276,26 +242,28 @@ async function handle(req, res) {
     if (url.pathname === "/sticker") {
       const prompt = String(body.prompt ?? "").trim().slice(0, NAME_CHARS);
       if (!prompt) return send(res, 400, { error: "empty" });
-      const { cook, error } = cookFor(body);
-      if (error) return send(res, 400, { error });
+      if (!isOnMenu(body)) return send(res, 400, { error: "model" });
+      if (studio.isFull) return send(res, 503, { error: "full" });
       const tooFast = drawPace({ author: viewer, address });
-      return tooFast ? send(res, 429, { error: tooFast }) : drawSticker(res, viewer, { prompt, cook });
+      return tooFast ? send(res, 429, { error: tooFast }) : send(res, 200, studio.order({ author: viewer, prompt, provider: body.provider, model: body.model }));
+    }
+    if (url.pathname === "/sticker/done") {
+      const end = studio.done(viewer, body);
+      return Object.hasOwn(UNDRAWN, end) ? send(res, UNDRAWN[end], { error: end }) : send(res, 200, end);
     }
     if (url.pathname === "/translate") {
       const { rev, lang } = body, found = translator.look(rev); // A change by its number. Whatever text is sent along is not looked at.
       if (typeof lang !== "string" || !Object.hasOwn(TABLES, lang)) return send(res, 400, { error: "lang" });
       if (found !== "ok") return send(res, UNREAD[found], { error: found });
-      const { cook, error } = cookFor(body);
-      if (error) return send(res, 400, { error });
+      if (!isOnMenu(body)) return send(res, 400, { error: "model" });
       if (!mayTranslate(viewer)) return send(res, 429, { error: "fast" });
-      const answer = await translator.translate({ rev, lang, cook });
-      return send(res, answer.error ? UNREAD[answer.error] : 200, answer);
+      return send(res, 200, translator.question({ author: viewer, rev, lang, provider: body.provider, model: body.model }));
     }
-    if (url.pathname === "/key" && !demoCook) {
+    // For the one tunnel in which a browser asks a provider about a key. What comes of it is never told here.
+    if (url.pathname === "/key-ticket") {
       if (!Object.hasOwn(PROVIDERS, body.provider)) return send(res, 400, { error: "model" });
       if (!mayCheck(viewer) || !siteMayCheck("everyone")) return send(res, 429, { error: "fast" });
-      const { valid, kind } = await checkKey({ provider: body.provider, apiKey: body.apiKey });
-      return send(res, 200, { valid, kind });
+      return send(res, 200, { ticket: tickets.give({ author: viewer, tab: null, job: null, step: "check", size: "key", provider: body.provider, limitMs: CHECK_MS + WAY_MS }) });
     }
     if (url.pathname === "/vote") return send(res, world.vote(body.page, viewer, body.side) ? 200 : 409, {});
     if (url.pathname === "/restore") {
@@ -395,6 +363,6 @@ const server = createServer((req, res) => handle(req, res).catch((err) => {
   if (!res.headersSent) send(res, 500, {});
 })).listen(PORT, LISTEN_HOST, () => {
   site = originsFor(env, server.address().port, STAGE_SCRIPTS);
-  console.log(`${site.shell} (${demoCook ? "demo cook" : "players bring their own keys"})`);
+  console.log(`${site.shell} (${demo ? "demo cook" : "players bring their own keys"})`);
 });
-server.on("upgrade", wire.upgrade);
+if (!demo) server.on("upgrade", wire.upgrade); // The demo asks nobody.

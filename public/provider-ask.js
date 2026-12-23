@@ -8,7 +8,7 @@ export const WAYS = {
   deepseek: { chat: "/v1/chat/completions", check: "/user/balance", isEmpty: (body) => !body.is_available },
   gemini: { chat: "/v1beta/openai/chat/completions", check: "/v1beta/openai/models" },
 };
-const CHECK_MS = 15_000;
+export const CHECK_MS = 15_000;
 
 // The tunnel broke, or did not come about. Nothing is wrong with the question, so it can be asked again. `opened`: this ticket is used up.
 export class LineError extends Error {

@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PROVIDERS } from "../server/menu.mjs";
-import { ratesFor, costOf } from "../server/prices.mjs";
+import { costOf } from "../public/cost.js";
+import { ratesFor } from "../server/prices.mjs";
 import { CASES, matches } from "../tools/eval-cases.mjs";
 import { parseKeys, pickModels, runEval } from "../tools/eval-run.mjs";
 import { FREE, STUCK } from "../tools/eval-scenes.mjs";

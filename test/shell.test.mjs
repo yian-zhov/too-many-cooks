@@ -8,7 +8,7 @@ import { El, openBrowser } from "./fake-dom.mjs";
 
 const KEY = "sk-MARKED-key", words = wordsFor("en"), t = (key) => words.words[key];
 const say = (body, status = 200) => new Response(JSON.stringify(body), { status });
-const verdicts = { [KEY]: { valid: true }, "sk-poor": { valid: false, kind: "balance" }, "sk-wrong": { valid: false, kind: "key" } };
+const verdicts = { [KEY]: { valid: true }, "sk-poor": { valid: false, kind: "balance" }, "sk-wrong": { valid: false, kind: "key" }, "sk-many": { valid: false, kind: "rate" } };
 const answers = {};
 const written = ({ body }) => say({ answers: JSON.parse(body).ops.map(() => true) });
 let sharedAnswer = written;
@@ -16,12 +16,21 @@ let nextId = 0, promptAnswer = () => say({ id: `j${++nextId}` }, 202);
 
 const browser = await openBrowser({ words, menu: { demo: false, providers: menuFor(PROVIDERS) }, async answer(url, options) {
   const { body } = options;
-  if (url.startsWith("/key")) { const { apiKey } = JSON.parse(body); return apiKey === "sk-many" ? say({ error: "fast" }, 429) : say(verdicts[apiKey]); }
+  if (url.startsWith("/key-ticket")) return say({ ticket: "tk" });
   if (url.startsWith("/prompt")) return promptAnswer();
   if (url.startsWith("/shared")) return sharedAnswer(options);
   return answers[url.split("?")[0]]?.() ?? say({});
 } });
 const { $, storage, requests } = browser;
+// The worker that alone speaks to the provider: it knows some keys, and translates everything in the same way.
+globalThis.Worker = class {
+  postMessage({ id, check, ask }) {
+    const tell = (data) => queueMicrotask(() => this.onmessage({ data: { id, ...data } }));
+    if (check) tell({ done: verdicts[check.apiKey] });
+    if (ask) { tell({ text: "Ein Hut" }); tell({ done: { usage: null, finish: "stop" } }); }
+  }
+  terminate() {}
+};
 await import("../public/shell.js");
 
 const settle = () => sleep(5);
@@ -149,13 +158,9 @@ test("a prompt the server refuses is given back with the reason", async () => {
     assert.equal($("prompt").value, "not now");
     assert.ok($("burnt").textContent.includes(t(word)), word);
   }
-  promptAnswer = () => say({ error: "key" }, 400);
-  await type("prompt", "odd key");
-  assert.equal($("panel").open, true);
-  $("panel").close();
 });
 
-test("the key goes to /key only, and never to the stage", async () => {
+test("the key goes to none of our addresses, and never to the stage", async () => {
   server({ pieces: [{ page: "home", name: "cat", box: [0, 0, 9, 9], html: "x", rev: 1, jobId: "j1" }], news: [], rev: 1 });
   fromStage({ running: "j1" });
   fromStage({ shared: { id: 1, piece: "cat", op: "set", key: "k", json: "1" } });
@@ -163,7 +168,7 @@ test("the key goes to /key only, and never to the stage", async () => {
   const wire = JSON.stringify([...$("stage").children].map((f) => [f.contentWindow.heard, f.src, f.attributes]));
   assert.ok(wire.includes(`"pieces"`) && wire.includes(`"go"`));
   assert.equal(wire.includes("MARKED"), false);
-  assert.deepEqual([...new Set(requests.filter((r) => JSON.stringify(r).includes("MARKED")).map((r) => r.url.split("?")[0]))].sort(), ["/key"]);
+  assert.deepEqual(requests.filter((r) => JSON.stringify(r).includes("MARKED")), []);
   assert.equal(requests.some((r) => r.url.includes("MARKED")), false);
   assert.ok(El.focused);
 });
@@ -238,11 +243,12 @@ test("a tug is one entry in the list that unfolds, with both prompts", () => {
 });
 
 test("a prompt in the list is translated with the key and model of whoever clicks", async () => {
-  answers["/translate"] = () => say({ text: "Ein Hut", usd: 0.0001 });
+  answers["/translate"] = () => say({ ticket: "t", body: { model: prompts().at(-1).model }, rates: {} });
   const [news, , button] = $("log").children[0].children[1].children, { provider, model } = prompts().at(-1);
   await button.onclick();
+  await settle();
   const sent = requests.filter((r) => r.url.startsWith("/translate")).map((r) => JSON.parse(r.body));
-  assert.deepEqual(sent, [{ rev: 59, lang: "en", provider, model, apiKey: KEY }]);
+  assert.deepEqual(sent, [{ rev: 59, lang: "en", provider, model }]);
   assert.equal(news.children[0].textContent, "Ein Hut");
 });
 

@@ -63,6 +63,9 @@ function providerOf(name) {
 }
 export const checkOf = (provider) => providerOf(provider).check;
 
+// Whether an order names a provider and one of its models.
+export const isOnMenu = ({ provider, model }) => Object.hasOwn(PROVIDERS, provider) && PROVIDERS[provider].models.some((m) => m.id === model);
+
 // One model as it stands on the menu, with the address of its provider. Anything else is refused.
 export function choiceOf(provider, model) {
   const { baseUrl, models } = providerOf(provider), choice = models.find((m) => m.id === model);

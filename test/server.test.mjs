@@ -9,8 +9,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { LIBS } from "../public/libs.js";
 import { createIncoming } from "../public/incoming.js";
 import { applyFrame } from "../public/shared-hub.js";
+import { createSite } from "./site.mjs";
 
-const viewers = new Set();
+const site = createSite(), viewers = new Set();
 const leave = () => { for (const v of viewers) v.close(); viewers.clear(); };
 let base = null; // Where the server is now. It gets a free port from the system each time.
 
@@ -18,10 +19,17 @@ async function start(dir) {
   const child = spawn(process.execPath, ["server/index.mjs"], { env: { ...process.env, PORT: 0, EVENT_LOG: join(dir, "events.jsonl"), DEMO_PACE: "0.01", DEMO: "1" }, stdio: ["ignore", "pipe", "inherit"] });
   const said = await new Promise((ok, no) => { child.stdout.once("data", ok); child.once("exit", () => no(new Error("server died"))); });
   [base] = String(said).match(/^http:\/\/localhost:[1-9]\d*(?= )/) ?? assert.fail(`no address in: ${said}`);
+  site.base = base;
   const gone = new Promise((r) => child.once("exit", r));
   return { stop: () => { child.kill("SIGTERM"); return gone; } };
 }
 const post = async (me, path, body) => (await fetch(`${base}${path}?me=${me}`, { method: "POST", headers: { origin: base }, body: JSON.stringify(body) })).json();
+// Sends a prompt from a browser that stays and answers for it.
+async function order(t, me, body) {
+  const player = site.browse(t, me);
+  viewers.add(player);
+  assert.equal((await player.ask(body)).status, 202);
+}
 const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await sleep(10); assert.ok(ok(), "timed out"); };
 
 function watch(me, page = "home") {
@@ -82,8 +90,8 @@ test("two browsers share a guestbook and a score, a flood stays out of the way, 
   let flooding = true;
   t.after(async () => { flooding = false; leave(); await server.stop(); await rm(dir, { recursive: true }); });
   const [ann, bob] = [watch("ann"), watch("bob")];
-  await post("ann", "/prompt", { prompt: "来个留言板" });
-  await post("ann", "/prompt", { prompt: "抢分小游戏" });
+  await order(t, "ann", { prompt: "来个留言板" });
+  await order(t, "ann", { prompt: "抢分小游戏" });
   await until(() => bob.pieces.length === 2);
 
   const answers = await post("ann", "/shared", { ops: [
@@ -101,7 +109,7 @@ test("two browsers share a guestbook and a score, a flood stays out of the way, 
 
   const floods = Array.from({ length: 20 }, async (_, i) => { while (flooding) await post(`f${i}`, "/shared", { ops: Array.from({ length: 40 }, (_, k) => ["home/score", "set", `k${k}`, JSON.stringify("x".repeat(500) + Math.random())]) }); });
   const began = performance.now();
-  await post("bob", "/prompt", { prompt: "来一只猫" });
+  await order(t, "bob", { prompt: "来一只猫" });
   await until(() => bob.pieces.some((p) => p.name === "cat"));
   assert.ok(performance.now() - began < 3000);
   flooding = false;
@@ -138,7 +146,7 @@ test("two browsers share a guestbook and a score, a flood stays out of the way, 
   }
   assert.equal((await fetch(`${base}/shell.js`)).headers.get("cache-control"), "no-cache", "its name stays when it changes");
 
-  await post("ann", "/prompt", { prompt: "去掉留言板" });
+  await order(t, "ann", { prompt: "去掉留言板" });
   await until(() => back.pieces.length === 2 && !back.rooms.has("home/guestbook"));
 });
 
@@ -150,8 +158,8 @@ test("every page has its own address and its own pieces, and a prompt goes to th
     assert.equal((await fetch(base + path)).status, status, path);
   assert.deepEqual(await post("ann", "/prompt", { prompt: "cat", page: "../x" }), { error: "page" });
   const [home, attic] = [watch("ann"), watch("bob", "attic")];
-  await post("ann", "/prompt", { prompt: "来一只猫", page: "attic" });
-  await post("ann", "/prompt", { prompt: "shop" });
+  await order(t, "ann", { prompt: "来一只猫", page: "attic" });
+  await order(t, "ann", { prompt: "shop" });
   await until(() => attic.pieces.length === 1 && home.state.pages.some(([name]) => name === "shop"));
   assert.equal(attic.pieces[0].name, "cat");
   assert.deepEqual(home.pieces, []);

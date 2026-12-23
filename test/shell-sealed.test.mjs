@@ -18,7 +18,9 @@ let nextId = 0;
 const browser = await openBrowser({ words, menu: { demo: false, providers: menuFor(PROVIDERS) }, async answer(url, { body }) {
   const path = url.split("?")[0], said = body && JSON.parse(body);
   if (path === "/prompt") return say({ id: `j${++nextId}` }, 202);
-  if (path === "/key") return say({ valid: true });
+  if (path === "/key-ticket") return say({ ticket: "tk" });
+  if (path === "/sticker") return say({ id: "~a", ticket: "ts", body: { model: "deepseek-flash" } });
+  if (path === "/sticker/done") return say({ ok: true });
   if (path === "/take") return say({ ticket: `t${said.n}`, provider: "deepseek", body: { model: "deepseek-flash" } });
   if (path === "/answer") return say({ at: said.at + said.text.length });
   return say({});
@@ -38,6 +40,11 @@ test("a prompt that waited for a key goes out without it", async () => {
   assert.equal(to("/prompt").length, 0);
   $("apikey").value = KEY;
   $("apikey").oninput({ inputType: "insertFromPaste" });
+  await settle();
+  const { id, check } = workers[0].heard.at(-1);
+  assert.deepEqual([to("/key-ticket"), check], [[{ provider: "deepseek" }], { provider: "deepseek", apiKey: KEY, ticket: "tk" }], "the worker asks the provider, and our server only gives a ticket");
+  assert.equal(storage.getItem("key.deepseek"), null, "only a key that works is kept");
+  workers[0].onmessage({ data: { id, done: { valid: true } } });
   await settle();
   assert.equal(storage.getItem("key.deepseek"), KEY);
   assert.deepEqual(to("/prompt"), [{ prompt: "a cat", page: "home", provider: "deepseek", model: "deepseek-flash" }]);
@@ -72,7 +79,19 @@ test("what a server before this one was making comes back into the field", async
   assert.ok($("burnt").textContent.includes(t("restarted")));
 });
 
-test("of all requests to our server only the key check held the key", () => {
-  assert.deepEqual([...new Set(requests.map((r) => r.url.split("?")[0]))].sort(), ["/answer", "/key", "/prompt", "/take"]);
-  assert.deepEqual(requests.filter((r) => JSON.stringify(r).includes("MARKED")).map((r) => r.url.split("?")[0]), ["/key"]);
+test("a sticker is drawn by this browser, too", async () => {
+  $("sticker-ask").value = "a cat";
+  const over = $("sticker-form").onsubmit(new Event("submit"));
+  await settle();
+  const { id, ask } = workers[0].heard.at(-1);
+  assert.deepEqual([ask.apiKey, ask.ticket], [KEY, "ts"]);
+  workers[0].onmessage({ data: { id, text: "sk-ANY-svg-0123456789abcdefghij" } });
+  workers[0].onmessage({ data: { id, done: { usage: null, finish: "stop" } } });
+  await over;
+  assert.deepEqual(to("/sticker/done"), [{ ticket: "ts", text: "sk-ANY-svg-0123456789abcdefghij", usage: null }]);
+});
+
+test("no request to our server ever held the key", () => {
+  assert.deepEqual([...new Set(requests.map((r) => r.url.split("?")[0]))].sort(), ["/answer", "/key-ticket", "/prompt", "/sticker", "/sticker/done", "/take"]);
+  assert.deepEqual(requests.filter((r) => JSON.stringify(r).includes("MARKED")).length, 0);
 });

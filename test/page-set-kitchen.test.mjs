@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { MEND_BUDGET, sizeOf, TRIAGE_BUDGET, triageMessages, WRITE_BUDGET, writeMessages } from "../server/context.mjs";
 import { hiderOf } from "../server/cover.mjs";
-import { createDemoCook } from "../server/cook-demo.mjs";
+import { createDemo } from "../server/cook-demo.mjs";
 import { createHistory } from "../server/history.mjs";
 import { SYSTEM } from "../server/instructions.mjs";
 import { createKitchen } from "../server/kitchen.mjs";
@@ -350,7 +350,7 @@ test("while a move or a theme is being written nobody is shown an empty frame, a
 });
 
 test("the demo can set things side by side and dress the page", async () => {
-  const s = setup(), cook = createDemoCook({ pace: 0 });
+  const s = setup(), demo = createDemo({ pace: 0 }), cook = { triage: async (order) => demo.triage(order).text, async* write(order) { yield demo.write(order).text; } };
   for (const name of ["cat", "dog", "hat"]) s.put("ann", name);
   for (const prompt of ["排成三列", "像素风主题"]) { const id = s.k.submit(prompt, "eve", cook); await until(() => ENDS.includes(s.k.jobs.find((j) => j.id === id).stage)); assert.equal(s.k.jobs.find((j) => j.id === id).stage, "live", prompt); }
   assert.equal(new Set(["cat", "dog", "hat"].map((name) => s.at(name).box[0])).size, 3);

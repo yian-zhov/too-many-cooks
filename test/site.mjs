@@ -4,9 +4,12 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createAsking } from "../public/asking.js";
+import { playCanned } from "../public/canned.js";
 import { createIncoming } from "../public/incoming.js";
 import { askProvider } from "../public/provider-ask.js";
 import { applyFrame } from "../public/shared-hub.js";
+import { orderSticker } from "../public/sticker-order.js";
+import { translated } from "../public/translate.js";
 
 export const until = async (ok, what) => { for (let i = 0; i < 2500 && !ok(); i++) await sleep(10); assert.ok(ok(), `timed out: ${what}`); };
 
@@ -69,9 +72,10 @@ export function createSite() {
 
   // Like watch(), and it answers the questions about its own prompts, with the real code of the page. Only the tunnel is left out: what goes to
   // the provider goes there directly. `ask({ prompt | again, ... }, headers)` sends a prompt and resolves to { status, said }.
+  // `sticker(prompt)` and `translate(rev, lang)` resolve to how that ended. The demo needs no `key`.
   // `tried` is what it says of each change it shall play; without it nobody plays them. `replies` are the texts of all our server answered,
   // and `posts` what it was sent, as { path, body }.
-  function browse(t, me, { key, page = "home", provider: id = "deepseek", model = "deepseek-flash", headers = {}, tried = null }) {
+  function browse(t, me, { key, page = "home", provider: id = "deepseek", model = "deepseek-flash", headers = {}, tried = null } = {}) {
     const tab = `tab-${++tabs}`, kept = new Map(), replies = [], posts = [], played = new Set(), at = provider;
     async function send(path, body, more = headers) {
       posts.push({ path, body });
@@ -80,8 +84,9 @@ export function createSite() {
       return new Response(text, { status: res.status });
     }
     const fromProvider = ({ path, method, headers: own, body, signal }) => fetch(`${at}${path}`, { method, headers: own, body, signal });
+    const askModel = (name, body, { canned, ...how }) => (canned ? playCanned(canned, how) : askProvider(fromProvider, { provider: name, body, apiKey: key, ...how }));
     const asking = createAsking({
-      ask: (name, body, how) => askProvider(fromProvider, { provider: name, body, apiKey: key, ...how }),
+      ask: askModel,
       post: send, tab, storage: { getItem: (name) => kept.get(name) ?? null, setItem: (name, text) => kept.set(name, text) },
       document: { hidden: false, addEventListener() {} }, onBusy() {}, onLost() {},
     });
@@ -99,8 +104,10 @@ export function createSite() {
       if (res.status === 202) asking.add({ id: said.id, prompt: body.prompt, page, provider: order.provider, model: order.model });
       return { status: res.status, said };
     }
-    return Object.assign(seen, { ask, replies, posts, close });
+    const sticker = (prompt, onNews = () => {}) => orderSticker({ post: send, ask: askModel, onNews }, { provider: id, model }, prompt);
+    const translate = (rev, lang = "de") => translated({ post: send, ask: askModel }, { rev, lang }, { provider: id, model });
+    return Object.assign(seen, { ask, sticker, translate, replies, posts, close });
   }
 
-  return { start, post, watch, browse, get base() { return base; } };
+  return { start, post, watch, browse, get base() { return base; }, set base(url) { base = url; } };
 }

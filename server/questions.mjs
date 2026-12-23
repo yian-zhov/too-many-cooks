@@ -1,5 +1,5 @@
 // What a model is asked at each step: the whole body of the request, ready to be sent by whoever holds a key.
-// The player's browser and tools/key-cook.mjs both send these, so the eval tries what players get.
+// The player's browser sends these, and so does the eval, which therefore tries what players get.
 import { triageMessages, writeMessages } from "./context.mjs";
 import { choiceOf } from "./menu.mjs";
 import { stickerMessages } from "./sticker-rules.mjs";

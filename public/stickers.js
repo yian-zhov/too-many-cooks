@@ -4,16 +4,16 @@ import { moving, pictureOf, still } from "./sticker-film.js";
 
 const REFRESH_MS = 15_000, SPREAD_MS = 5_000; // While the pack is open. Browsers do not all ask at the same moment.
 const CURSOR = 48;
-const REFUSED = { fast: "too-fast", "network-busy": "why-network-busy", busy: "sticker-busy", full: "full", key: "key-bad" };
+const REFUSED = { fast: "too-fast", "network-busy": "why-network-busy", full: "full" };
 const KEY_TROUBLE = { "model-key": "key-bad", "model-balance": "key-empty" };
 const OWN_WHYS = new Set(["unreadable", "too-big", "not-allowed", "still"]); // The rest are those of a prompt.
 
 const make = (tag, text = "") => Object.assign(document.createElement(tag), { textContent: text });
 
-// `load(path)` gets JSON, `post(body)` sends an order, `order()` is the model and key or null, `askKey({ word, ready })` opens the panel.
+// `load(path)` gets JSON, `post(path, body)` resolves to a Response, `ask` is that of ask.js, `order()` is { provider, model } or null without a key, `askKey({ word, ready })` opens the panel.
 // `reactions()` is the tray this belongs to. `mine` is { has(id), add(id) }, and `calm()` says whether motion is unwelcome.
 // `report(thing)` opens the form about one sticker, `onGone(ids)` is told which were taken down.
-export function createStickers({ $, words, load, post, order, askKey, reactions, mine, calm, report, onGone }) {
+export function createStickers({ $, words, load, post, ask, order, askKey, reactions, mine, calm, report, onGone }) {
   const { t } = words;
   const cells = new Map(); // id -> { el, img, uses, by, art }
   let open = false, rev = null, timer = null, asked = 0, empty = false;
@@ -129,10 +129,7 @@ export function createStickers({ $, words, load, post, order, askKey, reactions,
     $("sticker-more").textContent = busy && news?.secs !== undefined ? `${words.seconds(news.secs)} ${news.tail.replace(/\s+/g, " ")}` : usd;
     $("sticker-key").hidden = busy || !said?.key;
   }
-  function wordFor(line) {
-    if (line?.stage === "queued") return t("ahead", { n: line.ahead });
-    return t(line?.stage === "drawing" ? "sticker-drawing" : "stage-thinking");
-  }
+  const wordFor = (line) => t(line?.stage === "drawing" ? "sticker-drawing" : "stage-thinking");
   function say(next) { said = next; draw(); }
   function setFlagging(on) { flagging = on; say(on ? { word: "report-pick" } : null); }
 
@@ -149,15 +146,14 @@ export function createStickers({ $, words, load, post, order, askKey, reactions,
     busy = true; said = news = null;
     draw();
     let id = null;
-    const end = await orderSticker(() => post({ prompt, ...how }), (line) => {
+    const end = await orderSticker({ post, ask, onNews(line) {
       if (line.id) mine.add((id = line.id));
       if (line.stage) news = line;
       draw();
-    });
+    } }, how, prompt);
     busy = false;
-    if (end.error) {
-      say({ word: REFUSED[end.error] ?? "retry", wrong: true, key: end.error === "key" ? "key-bad" : undefined });
-    } else if (end.lost) say({ word: "sticker-lost", wrong: true });
+    if (end.error) say({ word: REFUSED[end.error] ?? "retry", wrong: true });
+    else if (end.lost) say({ word: "sticker-lost", wrong: true });
     else if (end.stage === "failed") return sayWhy(end);
     else {
       if ($("sticker-ask").value.trim() === prompt) $("sticker-ask").value = "";

@@ -1,70 +1,54 @@
-// Where stickers are drawn: a line, a fixed number at once, and one for each person. Only its maker hears how a sticker gets on.
-import { MODEL_FAILURES } from "./kitchen.mjs";
+// Where stickers are ordered and handed in. The maker's own browser has them drawn, so whatever it brings may be anything, and only what
+// sticker-check.mjs has read gets into the pack. A fixed number is drawn at once.
+import { DRAW_MS } from "../public/errand.js";
+import { choiceOf } from "./menu.mjs";
+import { priced } from "./prices.mjs";
+import { createQuestions } from "./questions.mjs";
 import { quoted } from "./runner.mjs";
 import { readSticker, WHYS } from "./sticker-check.mjs";
 import { newId } from "./stickers.mjs";
+import { readUsage, WAY_MS } from "./tickets.mjs";
 
-export const AT_ONCE = 20, MOST_WAITING = 100;
-export const LIMIT_MS = 120_000;
+export const AT_ONCE = 20;
 export const MAX_ANSWER = 24_000; // characters, words around the drawing included
-const TELL_MS = 250, TAIL = 60;
 
-// An error's own words may hold anything, so the maker gets one of these codes and the words stay in the server's log.
-const whyOf = (err) => (WHYS.includes(err.why) ? err.why : err.detail === "stream ended with length" ? "too-big" : MODEL_FAILURES[err.kind] ?? "broken");
+// Throws what readSticker does if the answer of a model is not a drawing for the pack.
+export function readDrawing(text) {
+  if (text.length > MAX_ANSWER) throw Object.assign(new Error("too long"), { why: "too-big" });
+  return readSticker(text);
+}
 
-// `add` puts a sticker into the pack. `most` and `limitMs` are for tests.
-export function createStudio({ add, most = AT_ONCE, limitMs = LIMIT_MS }) {
-  let waiting = [], drawing = [];
+// `add` puts a sticker into the pack, `demo` has the demo's answers or is null. `most` is for tests.
+export function createStudio({ add, tickets, demo = null, most = AT_ONCE }) {
+  const drawing = new Map(); // ticket -> { id, author, prompt, choice }
 
-  // `tell` gets each line of news: { id }, { stage: "queued", ahead }, { stage: "thinking" | "drawing", secs, chars, tail },
-  // and at the end { stage: "live", usd } or { stage: "failed", why, what, usd }. Returns "busy", "full", or a promise of the end.
-  function make({ author, prompt, cook, tell }) {
-    if ([...waiting, ...drawing].some((job) => job.author === author)) return "busy";
-    if (waiting.length >= MOST_WAITING) return "full";
-    const { promise, resolve } = Promise.withResolvers();
-    const job = { id: newId(), author, prompt, cook, tell, done: resolve };
-    waiting = [...waiting, job];
-    tell({ id: job.id });
-    pump();
-    if (waiting.includes(job)) tell({ stage: "queued", ahead: waiting.indexOf(job) });
-    return promise;
-  }
+  return {
+    get isFull() { return drawing.size >= most; },
 
-  function pump() {
-    const next = waiting.slice(0, Math.max(0, most - drawing.length));
-    if (!next.length) return;
-    waiting = waiting.slice(next.length);
-    drawing = [...drawing, ...next];
-    waiting.forEach((job, ahead) => job.tell({ stage: "queued", ahead }));
-    next.forEach(run);
-  }
+    // Provider and model must be on the menu. Returns what the maker's browser needs: { id, ticket, body }, and `canned` in the demo.
+    order({ author, prompt, provider, model }) {
+      const id = newId(), { choice } = choiceOf(provider, model), order = { prompt };
+      const ticket = tickets.give({ author, tab: null, job: id, step: "draw", size: "write", provider, limitMs: DRAW_MS + WAY_MS, onOver: () => drawing.delete(ticket) });
+      drawing.set(ticket, { id, author, prompt, choice });
+      return { id, ticket, body: createQuestions({ provider, model }).draw(order), ...(demo && { canned: demo.draw(order) }) };
+    },
 
-  async function run({ id, author, prompt, cook, tell, done }) {
-    const signal = AbortSignal.timeout(limitMs), began = Date.now();
-    let answer = "", usd, end;
-    const progress = () => tell({ stage: answer ? "drawing" : "thinking", secs: Math.floor((Date.now() - began) / 1000), chars: answer.length, tail: answer.slice(-TAIL) });
-    progress();
-    const timer = setInterval(progress, TELL_MS);
-    try {
-      for await (const chunk of cook.draw({ prompt, signal, onUsage: (usage) => { ({ usd } = usage); } })) {
-        signal.throwIfAborted();
-        answer += chunk;
-        if (answer.length > MAX_ANSWER) throw Object.assign(new Error("too long"), { why: "too-big" });
+    // The drawing, once for each ticket. Returns { ok: true, usd } or { why, what, usd }; or "gone" or "bad".
+    done(author, { ticket, text, usage: said }) {
+      const usage = readUsage(said), one = drawing.get(ticket);
+      if (tickets.authorOf(ticket) !== author || !one) return "gone";
+      if (typeof text !== "string" || usage === undefined) return "bad";
+      drawing.delete(ticket);
+      tickets.revoke(ticket);
+      const usd = usage ? priced(usage, one.choice, new Date()).usd : undefined;
+      try {
+        add({ id: one.id, by: author, name: one.prompt, art: readDrawing(text) });
+        return { ok: true, usd };
+      } catch (err) {
+        if (!WHYS.includes(err.why)) throw err;
+        console.warn("sticker failed", one.id, err.why, quoted(err.message));
+        return { why: err.why, what: err.what || undefined, usd };
       }
-      add({ id, by: author, name: prompt, art: readSticker(answer) });
-      end = { stage: "live", usd };
-    } catch (err) {
-      const why = signal.aborted ? "timeout" : whyOf(err);
-      console.warn("sticker failed", id, why, quoted(err.message), err.detail ? quoted(err.detail) : "");
-      end = { stage: "failed", why, what: err.what || undefined, usd };
-    } finally {
-      clearInterval(timer);
-      drawing = drawing.filter((job) => job.id !== id);
-    }
-    tell(end);
-    done();
-    pump();
-  }
-
-  return { make };
+    },
+  };
 }

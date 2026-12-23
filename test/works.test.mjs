@@ -54,12 +54,12 @@ test("the crowd's words cannot get out of the tags", () => {
 });
 
 test("the server hands out my work and pages with their tags", { timeout: 40_000 }, async (t) => {
-  const site = createSite(), { start, post, watch } = site;
+  const site = createSite(), { start, browse } = site;
   const dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
   const server = await start(t, dir, { DEMO: "1", DEMO_PACE: "0.01" });
-  const ann = watch(t, "private-ann");
-  await post("private-ann", "/prompt", { prompt: "background red __STAGE__ $&" });
+  const ann = browse(t, "private-ann");
+  await ann.ask({ prompt: "background red __STAGE__ $&" });
   await until(() => ann.pieces.length === 1, "it is there");
   const mine = await fetch(`${site.base}/mine?me=private-ann`);
   assert.equal(mine.headers.get("cache-control"), "no-store");

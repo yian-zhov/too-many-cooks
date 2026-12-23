@@ -1,17 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDemoCook } from "../server/cook-demo.mjs";
+import { createDemo } from "../server/cook-demo.mjs";
 import { createAnswerReader } from "../server/patch.mjs";
 import { readTriage } from "../server/triage.mjs";
 import { checkScript } from "../public/piece-scope.js";
 
-// Both calls of the demo cook, as the kitchen makes them.
+// Both answers of the demo, as the kitchen reads them.
 async function cook(prompt) {
-  const demo = createDemoCook({ pace: 0 }), here = { page: "home", pieces: {} };
-  const plan = readTriage(await demo.triage({ prompt, ...here }), here);
+  const demo = createDemo({ pace: 0 }), here = { page: "home", pieces: {} };
+  const plan = readTriage(demo.triage({ prompt, ...here }).text, here);
   if (plan.action !== "put") return plan;
   const reader = createAnswerReader({ plan });
-  for await (const chunk of demo.write({ prompt, plan, pieces: {} })) reader.push(chunk);
+  reader.push(demo.write({ prompt, plan, pieces: {} }).text);
   return reader.finish();
 }
 

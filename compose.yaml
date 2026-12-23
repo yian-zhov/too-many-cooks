@@ -22,10 +22,7 @@ services:
       ADMIN_KEY_FILE: /run/secrets/admin_key
       # Only "caddy" reaches this container, and it says in X-Client-IP who the visitor is. See deploy/common.caddy
       TRUST_CLIENT_IP: "1"
-      # Requests to the model providers go through "egress".
-      NODE_USE_ENV_PROXY: "1"
-      HTTPS_PROXY: http://egress:3128
-      # So do the tunnels of the players' browsers.
+      # The tunnels of the players' browsers to the model providers go through "egress".
       EGRESS: egress:3128
       # Taken from .env if they are there.
       DEMO:

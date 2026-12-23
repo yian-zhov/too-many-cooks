@@ -39,7 +39,7 @@ export function createAsking({ ask, post, tab, storage, document, onBusy, onLost
   }
 
   // Asks the model and brings what it says. Resolves to the LineError if the tunnel broke, otherwise the question is done with.
-  async function answer({ ticket, provider, body }, mine, signal) {
+  async function answer({ ticket, provider, body, canned }, mine, signal) {
     const model = new AbortController(), stop = () => model.abort();
     signal.addEventListener("abort", stop, { once: true });
     let text = "", at = 0, end = null, broken = null, wake = () => {};
@@ -47,7 +47,7 @@ export function createAsking({ ask, post, tab, storage, document, onBusy, onLost
       try {
         // The key goes along only with what this player has chosen.
         if (provider !== mine.provider || body?.model !== mine.model) throw new Error("the question is not for the model that was chosen");
-        const { usage, finish } = await ask(provider, body, { ticket, signal: model.signal, onText(part) { text += part; wake(); } });
+        const { usage, finish } = await ask(provider, body, { ticket, canned, signal: model.signal, onText(part) { text += part; wake(); } });
         const err = cutOff(finish);
         end = err ? { error: reasonOf(err), usage } : { ok: true, usage };
       } catch (err) {

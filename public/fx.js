@@ -19,8 +19,10 @@ export function createFx(canvas) {
   const hue = (id) => [...id].reduce((h, c) => (h * 33 + c.charCodeAt(0)) % 360, 5);
   const center = (box) => [((box[0] + box[2] / 2) * W) / 100, ((box[1] + box[3] / 2) * H) / 100];
 
+  // Nobody works on a prompt that is in line or whose author has left, so it waits at the bottom and leaves the place it is about alone.
+  const waits = (c) => ["queued", "away"].includes(c.stage);
   function goal(c, t) {
-    if (c.box && c.stage !== "queued") {
+    if (c.box && !waits(c)) {
       const [x, y] = center(c.box);
       const rx = Math.min((c.box[2] * W) / 200, W * 0.36), ry = Math.min((c.box[3] * H) / 200, H * 0.3);
       const a = t / 420 + c.phase;

@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createWords } from "../public/i18n.js";
+import { ModelError } from "../public/provider-stream.js";
 import { FRAMES } from "../public/sticker-film.js";
 import { wordsFor } from "../server/language.mjs";
 import { readSticker } from "../server/sticker-check.mjs";
@@ -17,12 +18,13 @@ const { createSheets, COLUMNS, MOST_SHEETS, SIDE } = await import("../public/sti
 const pack = { rev: 1, stickers: [{ id: "~a", by: "abc123", name: "a cat", uses: 1200 }, { id: "~b", by: "def456", name: "a hat", uses: 3 }] };
 const reactions = { picked: null, chosen: [], dropped: [], choose(id, face, detail) { this.picked = id; this.chosen.push([id, face, detail]); }, drop(id) { this.dropped.push(id); } };
 const my = new Set(["~b"]), asked = [], loads = [], posts = [];
-let order = () => ({ apiKey: "k" }), reply = () => new Response("{}"), calm = false, now = pack;
+const HOW = { provider: "p", model: "m" };
+let order = () => HOW, reply = () => new Response("{}"), done = () => Response.json({ ok: true, usd: 0.002 }), model = async (provider, body, { onText }) => { onText("<svg"); return { usage: null, finish: "stop" }; }, calm = false, now = pack;
 const stickers = createStickers({ $, words, calm: () => calm, reactions: () => reactions, order: () => order(), askKey: (how) => asked.push(how), mine: { has: (id) => my.has(id), add: (id) => my.add(id) },
-  load: async (path) => { loads.push(path); if (path === "/stickers") return now; return art; }, post: async (body) => { posts.push(body); return reply(); } });
+  load: async (path) => { loads.push(path); if (path === "/stickers") return now; return art; }, post: async (path, body) => { posts.push([path, body]); return path === "/sticker" ? reply() : done(); }, ask: (...question) => model(...question) });
 const cells = () => [...$("pack-list").children];
 const settle = () => sleep(10);
-const lines = (...all) => new Response(all.map((l) => `${JSON.stringify(l)}\n`).join(""));
+const asked1 = (id) => () => Response.json({ id, ticket: `t${id}`, body: { model: "m" } });
 const order1 = async (text) => { $("sticker-ask").value = text; await $("sticker-form").onsubmit(new Event("submit")); await settle(); };
 
 test("the pack opens above the tray, with maker and uses, and what is mine is marked", async () => {
@@ -77,13 +79,13 @@ test("without a key the panel is opened, and the order goes out by itself afterw
   await order1("a dancing cat");
   assert.equal(posts.length, 0);
   assert.equal(asked.length, 1);
-  order = () => ({ apiKey: "k" });
+  order = () => HOW;
   reactions.picked = null;
-  reply = () => lines({ id: "~c" }, { stage: "queued", ahead: 2 }, { stage: "thinking", secs: 1, chars: 0, tail: "" }, { stage: "drawing", secs: 2, chars: 9, tail: "<svg" }, { stage: "live", usd: 0.002 });
+  reply = asked1("~c");
   now = { rev: 3, stickers: [{ id: "~c", by: "zzz", name: "a dancing cat", uses: 0 }, ...pack.stickers] };
   await asked[0].ready();
   await settle();
-  assert.deepEqual(posts, [{ prompt: "a dancing cat", apiKey: "k" }]);
+  assert.deepEqual(posts, [["/sticker", { prompt: "a dancing cat", ...HOW }], ["/sticker/done", { ticket: "t~c", text: "<svg", usage: null }]]);
   assert.equal($("sticker-say").textContent, t("sticker-done"));
   assert.match($("sticker-more").textContent, /\$0\.002/);
   assert.equal($("sticker-ask").value, "");
@@ -92,40 +94,40 @@ test("without a key the panel is opened, and the order goes out by itself afterw
 });
 
 test("while it is drawn the steps are shown, and there is only one at a time", async () => {
-  let push, end;
-  reply = () => new Response(new ReadableStream({ start(c) { push = (l) => c.enqueue(new TextEncoder().encode(`${JSON.stringify(l)}\n`)); end = () => c.close(); } }));
+  let say, end;
+  reply = asked1("~d");
+  model = (provider, body, { onText }) => new Promise((resolve) => { say = onText; end = () => resolve({ usage: null, finish: "stop" }); });
   $("sticker-ask").value = "a frog";
-  const done = $("sticker-form").onsubmit(new Event("submit"));
+  const over = $("sticker-form").onsubmit(new Event("submit"));
   await settle();
-  push({ id: "~d" }); push({ stage: "queued", ahead: 2 });
-  await settle();
-  assert.equal($("sticker-say").textContent, t("ahead", { n: 2 }));
+  assert.equal($("sticker-say").textContent, t("stage-thinking"));
   assert.deepEqual([$("sticker-bar").hidden, $("sticker-make").disabled], [false, true]);
-  push({ stage: "drawing", secs: 3, chars: 20, tail: "<circle" });
-  await settle();
+  say("<circle");
   assert.equal($("sticker-say").textContent, t("sticker-drawing"));
-  assert.match($("sticker-more").textContent, /3.*<circle/);
+  assert.match($("sticker-more").textContent, /0.*<circle/);
   const before = posts.length;
   await $("sticker-form").onsubmit(new Event("submit"));
   assert.equal(posts.length, before);
+  done = () => { throw new Error("offline"); };
   end();
-  await done;
+  await over;
   assert.equal($("sticker-say").textContent, t("sticker-lost"), "nobody here knows what became of it");
   assert.equal($("sticker-ask").value, "a frog", "nothing typed is lost");
 });
 
 test("every refusal and failure says why, and trouble with the key leads to the panel", async () => {
-  const no = (error, status) => () => new Response(JSON.stringify({ error }), { status });
-  const ends = [[no("fast", 429), t("too-fast")], [no("network-busy", 429), t("why-network-busy")], [no("busy", 409), t("sticker-busy")], [no("full", 503), t("full")], [no("key", 400), t("key-bad"), true], [no(undefined, 500), t("retry")],
-    [() => { throw new Error("offline"); }, t("sticker-lost")],
-    [() => lines({ stage: "failed", why: "not-allowed", what: "<script>" }), t("sticker-not-allowed", { what: "<script>" })],
-    [() => lines({ stage: "failed", why: "still" }), t("sticker-still")], [() => lines({ stage: "failed", why: "timeout" }), t("why-timeout")],
-    [() => lines({ stage: "failed", why: "model-balance" }), t("why-model-balance"), true]];
-  for (const [answer, text, key = false] of ends) {
-    reply = answer;
+  const no = (error, status) => () => new Response(JSON.stringify({ error }), { status }), brings = (said) => [asked1("~e"), undefined, () => Response.json(said)];
+  const fails = (err) => [asked1("~e"), async () => { throw err; }, () => Response.json({ why: "declined" })];
+  const ends = [[[no("fast", 429)], t("too-fast")], [[no("network-busy", 429)], t("why-network-busy")], [[no("full", 503)], t("full")], [[no(undefined, 500)], t("retry")], [[() => { throw new Error("offline"); }], t("retry")],
+    [brings({ why: "not-allowed", what: "<script>" }), t("sticker-not-allowed", { what: "<script>" })], [brings({ why: "still" }), t("sticker-still")],
+    [[asked1("~e"), async () => ({ usage: null, finish: "length" }), () => Response.json({ why: "unreadable" })], t("sticker-too-big")], [fails(new Error("SECRET")), t("why-broken")],
+    [fails(new ModelError("key")), t("why-model-key"), true], [fails(new ModelError("balance")), t("why-model-balance"), true]];
+  for (const [[asks, thinks = async () => ({ usage: null, finish: "stop" }), hears], text, key = false] of ends) {
+    [reply, model, done] = [asks, thinks, hears];
     await order1("a frog");
     assert.deepEqual([$("sticker-say").textContent, $("sticker-say").dataset.kind, $("sticker-key").hidden, $("sticker-ask").value], [text, "wrong", !key, "a frog"]);
   }
+  assert.deepEqual(posts.at(-1), ["/sticker/done", { ticket: "t~e", text: "", usage: null }], "its place is free again");
   $("sticker-key").onclick();
   assert.equal(asked.at(-1).word, "key-empty");
 });

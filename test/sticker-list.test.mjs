@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSite } from "./site.mjs";
 
-const { start, post } = createSite();
+const { start, browse } = createSite();
 
 test("a sticker is in the pack as soon as its maker is told so", { timeout: 20_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cooks-"));
@@ -15,8 +15,9 @@ test("a sticker is in the pack as soon as its maker is told so", { timeout: 20_0
   const names = async () => (await (await fetch(`${base}/stickers`)).json()).stickers.map(({ name }) => name);
   assert.deepEqual(await names(), []);
   for (const [who, want] of [["ann", ["a cat"]], ["bob", ["a hat", "a cat"]]]) {
-    const lines = (await (await post(who, "/sticker", { prompt: want[0] })).text()).trim().split("\n").map((line) => JSON.parse(line));
-    assert.equal(lines.at(-1).stage, "live");
+    const player = browse(t, who);
+    assert.equal((await player.sticker(want[0])).stage, "live");
+    player.close();
     assert.deepEqual(await names(), want);
   }
   await run.stop();

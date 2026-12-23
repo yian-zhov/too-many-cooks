@@ -1,4 +1,5 @@
 // What a request costs, from the rates on the menu.
+import { costOf } from "../public/cost.js";
 
 // DeepSeek's peak hours: 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday.
 // Chinese public holidays are off-peak too; we ignore that, so cost on those days is overstated.
@@ -10,11 +11,6 @@ export function isPeak(date) {
 export function ratesFor({ price, peakPrice, nextPrice }, date) {
   if (nextPrice && date >= new Date(nextPrice.from)) return nextPrice;
   return peakPrice && isPeak(date) ? peakPrice : price;
-}
-
-// Rates are US dollars per million tokens.
-export function costOf({ inputTokens, cachedTokens, outputTokens }, rates) {
-  return ((inputTokens - cachedTokens) * rates.input + cachedTokens * rates.cached + outputTokens * rates.output) / 1e6;
 }
 
 // The tokens of one call with their price, by the rates of a model on the menu.
