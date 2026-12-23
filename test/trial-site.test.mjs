@@ -18,9 +18,9 @@ test("a change is tried by its author, sent back with what was seen, and nothing
   const site = createSite(), dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
   const run = await site.start(t, dir, { FAKE_MODEL: baseUrl });
-  const ann = site.watch(t, ANN), eve = site.watch(t, EVE);
+  const ann = site.browse(t, ANN, { key: KEY }), eve = site.watch(t, EVE);
   await until(() => ann.raw && eve.raw, "both are here");
-  const { id } = await (await site.post(ANN, "/prompt", { prompt: "mend it", provider: "deepseek", model: "deepseek-flash", apiKey: KEY })).json();
+  const { said: { id } } = await ann.ask({ prompt: "mend it" });
   const draftOf = (me) => fetch(`${site.base}/draft?me=${me}&id=${id}`);
   const answer = (me, saw) => site.post(me, "/tried", { id, result: { check: { ok: false, saw }, worse: [] } });
   for (const [n, html] of [[1, "<b>write</b>"], [2, "<b>mend</b>"]]) {

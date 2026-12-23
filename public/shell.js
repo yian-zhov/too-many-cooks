@@ -198,7 +198,7 @@ const lead = createLead({ page: globalThis, frame: () => frame, tell: tellStage 
 $("skip").onclick = () => $(replay.open ? "seek" : "prompt").focus();
 
 const tryMine = trialsFor({ newFrame, post, lend: openLibrary, draftAt: (id) => `/draft?me=${me}&id=${id}` });
-// What sends a request with the player's own key, once there is one.
+// What sends a request with the player's own key, once there is one: a sticker or a translation.
 const order = () => (menu.demo ? {} : keys.order()), askKey = (how) => panel.open({ wait: true, ...how });
 const offers = createOffers({ flag: report.flag, translator: () => createTranslations({ words, order, askKey, post: (body) => post("/translate", body) }) });
 const replay = createReplay({ $, here: () => site.page, words, getJson, translation: offers.below, onView: paint, onSplit: () => { if (ready) tellStage({ split: replay.view.split }); } });
@@ -294,21 +294,19 @@ document.addEventListener("visibilitychange", () => { lastBeat = performance.now
 addEventListener("pagehide", () => ledger.leave());
 addEventListener("pageshow", ({ persisted }) => { if (persisted) ledger.show(!document.hidden); });
 
-// The key is read from storage only in keys.js, and goes only to ask-worker.js. Until everything is asked there, it also goes to /prompt,
-// /sticker, /translate and /key. The stage never hears of it.
+// The key is read from storage only in keys.js, and goes only to ask-worker.js. Until everything is asked there, it also goes to /sticker,
+// /translate and /key. The stage never hears of it.
 const keys = createKeys({ providers: menu.providers, storage: localStorage });
 const watch = createWatch({ keys: keys.all });
-// `menu.sealed`: this browser asks the model itself. The server does not say so yet. Once it does, the other way goes, and this name with it.
-const { ask, check: checkHere } = createAsk({ keyOf: keys.of, post });
+const { ask } = createAsk({ keyOf: keys.of, post });
 const awake = createAwake({ document, wakeLock: navigator.wakeLock });
 const asking = createAsking({ ask, post, tab: ledger.id, storage: localStorage, document, onLost: giveBackLost, onBusy(is) {
   awake.keep(is);
   $("answering").hidden = !is;
   fitNotes();
 } });
-const chosen = () => (menu.demo ? {} : menu.sealed ? keys.chosen() : keys.order());
+const chosen = () => (menu.demo ? {} : keys.chosen()); // What goes with a prompt.
 const panel = createPanel({ $, words, providers: menu.providers, keys, onReady: () => $("ask").requestSubmit(), async check(provider, apiKey) {
-  if (menu.sealed) return checkHere(provider, apiKey);
   try {
     const res = await post("/key", { provider, apiKey });
     return res.ok ? await res.json() : { valid: false, kind: res.status === 429 ? "rate" : "other" };
@@ -423,7 +421,7 @@ async function askAgain(id, prompt) {
     const answer = await res.json();
     if (res.ok) {
       remember(answer.id);
-      if (menu.sealed) asking.add({ id: answer.id, prompt, page: site.page, ...order });
+      asking.add({ id: answer.id, prompt, page: site.page, ...order });
       return "ok";
     }
     return { gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? wordOf(answer.error) ?? "retry";
@@ -538,7 +536,7 @@ const site = createSite({
   },
   onMine({ jobs, taken: lost, boot }) {
     mine = jobs;
-    if (menu.sealed) asking.update({ jobs, boot });
+    asking.update({ jobs, boot });
     tryMine(jobs);
     drawMine();
     if (lost) taken.update(lost, []);
@@ -568,7 +566,7 @@ async function send() {
     const answer = await res.json();
     if (res.ok) {
       remember(answer.id);
-      if (menu.sealed) asking.add({ id: answer.id, prompt, page: site.page, ...order });
+      asking.add({ id: answer.id, prompt, page: site.page, ...order });
       return nextLost();
     }
     error = answer.error;

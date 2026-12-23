@@ -68,7 +68,7 @@ test("a key in a prompt is not sent, and the rest of the prompt comes back", asy
     $("beware-close").onclick();
   }
   await ask("a lesson: export KEY=sk-...");
-  assert.deepEqual([sent("/prompt").length, JSON.parse(sent("/prompt")[0].body).apiKey, box.open], [1, MINE, false]);
+  assert.deepEqual([sent("/prompt").length, sent("/prompt")[0].body.includes(MINE), box.open], [1, false, false]);
 });
 
 test("shared data and calls with a key in them stay here, and the piece is told why", async () => {

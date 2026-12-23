@@ -3,16 +3,19 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { createAsking } from "../public/asking.js";
 import { createIncoming } from "../public/incoming.js";
+import { askProvider } from "../public/provider-ask.js";
 import { applyFrame } from "../public/shared-hub.js";
 
 export const until = async (ok, what) => { for (let i = 0; i < 2500 && !ok(); i++) await sleep(10); assert.ok(ok(), `timed out: ${what}`); };
 
 // Every start gets a free port from the system, so any number of these can run side by side. `base` is where the last one is.
 export function createSite() {
-  let base = null;
+  let base = null, provider = null, tabs = 0; // `provider` is where the fake one of the last start is.
 
   async function start(t, dir, env = {}) {
+    provider = env.FAKE_MODEL;
     const child = spawn(process.execPath, ["--import", "./test/route-models.mjs", "server/index.mjs"], { env: { ...process.env, PORT: 0, EVENT_LOG: join(dir, "events.jsonl"), ...env } });
     const run = { out: "", stop: () => { child.kill("SIGTERM"); return gone; } };
     child.stdout.on("data", (d) => { run.out += d; });
@@ -26,12 +29,13 @@ export function createSite() {
 
   const post = (me, path, body, headers = {}) => fetch(`${base}${path}?me=${me}`, { method: "POST", headers: { origin: base, ...headers }, body: JSON.stringify(body) });
 
-  function watch(t, me, page = "home") {
+  // `tab` is what the page calls itself, `onMine` gets each news of the viewer's own prompts.
+  function watch(t, me, page = "home", { tab = "", onMine = () => {} } = {}) {
     const stop = new AbortController();
     const seen = { raw: "", failed: new Map(), stages: new Map(), pieces: [], jobs: [], previews: [], taken: [], mine: [], rooms: new Map(), close: () => stop.abort() };
     t.after(seen.close);
     (async () => {
-      const res = await fetch(`${base}/events?me=${me}&page=${page}`, { signal: stop.signal });
+      const res = await fetch(`${base}/events?me=${me}&page=${page}&tab=${tab}`, { signal: stop.signal });
       const read = createIncoming();
       let text = "";
       for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
@@ -45,6 +49,7 @@ export function createSite() {
           if (block.startsWith("event: mine")) {
             seen.taken.push(...data.taken ?? []);
             seen.mine.push(...data.jobs.map((j) => j.prompt));
+            onMine(data);
             continue;
           }
           const state = read(data);
@@ -62,5 +67,40 @@ export function createSite() {
     return seen;
   }
 
-  return { start, post, watch, get base() { return base; } };
+  // Like watch(), and it answers the questions about its own prompts, with the real code of the page. Only the tunnel is left out: what goes to
+  // the provider goes there directly. `ask({ prompt | again, ... }, headers)` sends a prompt and resolves to { status, said }.
+  // `tried` is what it says of each change it shall play; without it nobody plays them. `replies` are the texts of all our server answered,
+  // and `posts` what it was sent, as { path, body }.
+  function browse(t, me, { key, page = "home", provider: id = "deepseek", model = "deepseek-flash", headers = {}, tried = null }) {
+    const tab = `tab-${++tabs}`, kept = new Map(), replies = [], posts = [], played = new Set(), at = provider;
+    async function send(path, body, more = headers) {
+      posts.push({ path, body });
+      const res = await post(me, path, body, more), text = await res.text();
+      replies.push(text);
+      return new Response(text, { status: res.status });
+    }
+    const fromProvider = ({ path, method, headers: own, body, signal }) => fetch(`${at}${path}`, { method, headers: own, body, signal });
+    const asking = createAsking({
+      ask: (name, body, how) => askProvider(fromProvider, { provider: name, body, apiKey: key, ...how }),
+      post: send, tab, storage: { getItem: (name) => kept.get(name) ?? null, setItem: (name, text) => kept.set(name, text) },
+      document: { hidden: false, addEventListener() {} }, onBusy() {}, onLost() {},
+    });
+    let isOpen = true;
+    function onMine(news) {
+      if (!isOpen) return;
+      asking.update(news);
+      for (const { id: job, stage, draft } of tried ? news.jobs : []) if (stage === "trying" && !played.has(draft)) { played.add(draft); send("/tried", { id: job, result: tried }); }
+    }
+    const seen = watch(t, me, page, { tab, onMine }), stop = seen.close;
+    const close = () => { isOpen = false; stop(); asking.update({ jobs: [] }); };
+    t.after(close);
+    async function ask(body, more = headers) {
+      const order = { provider: id, model, ...body }, res = await send("/prompt", order, more), said = await res.json();
+      if (res.status === 202) asking.add({ id: said.id, prompt: body.prompt, page, provider: order.provider, model: order.model });
+      return { status: res.status, said };
+    }
+    return Object.assign(seen, { ask, replies, posts, close });
+  }
+
+  return { start, post, watch, browse, get base() { return base; } };
 }

@@ -88,29 +88,30 @@ test("the words name the real number, in every language", () => {
 });
 
 test("over HTTP it is 429 own-prompts, for a prompt and for thinking again", { timeout: 60_000 }, async (t) => {
-  const waiting = [];
+  const waiting = new Map();
   const { baseUrl } = await fakeModel(t, async (res, { body }) => {
-    if (promptOf(body).startsWith("slow") && stepOf(body) === "plan") await new Promise((go) => waiting.push(go));
+    if (promptOf(body).startsWith("slow") && stepOf(body) === "plan") await new Promise((go) => waiting.set(promptOf(body), go));
     res.end((stepOf(body) === "plan" ? plan({ target: "cat" }) : delta(`{}\n${promptOf(body)}`)) + ending({ prompt_tokens: 1, total_tokens: 2 }));
   });
   const site = createSite(), dir = await mkdtemp(join(tmpdir(), "cooks-"));
   t.after(() => rm(dir, { recursive: true }));
   const server = await site.start(t, dir, { FAKE_MODEL: baseUrl });
-  const ann = site.watch(t, "private-ann");
-  const ask = async (me, body, apiKey = "sk-ann-0123456789") => { const res = await site.post(me, "/prompt", { provider: "deepseek", model: "deepseek-flash", apiKey, ...body }); return [res.status, await res.json()]; };
-  for (let i = 0; i < MOST; i++) assert.equal((await ask("private-ann", { prompt: `slow ${i}` }))[0], 202);
-  assert.deepEqual(await ask("private-ann", { prompt: "slow more" }), [429, { error: NO }]);
-  assert.equal((await ask("private-ann-2", { prompt: "slow two" }))[0], 202, "another browser is another person, whatever its key");
-  waiting.shift()();
+  const [ann, ann2, bob] = ["private-ann", "private-ann-2", "private-bob"].map((me) => site.browse(t, me, { key: "sk-ann-0123456789" }));
+  const ask = async (who, body) => { const { status, said } = await who.ask(body); return [status, said]; };
+  for (let i = 0; i < MOST; i++) assert.equal((await ask(ann, { prompt: `slow ${i}` }))[0], 202);
+  assert.deepEqual(await ask(ann, { prompt: "slow more" }), [429, { error: NO }]);
+  assert.equal((await ask(ann2, { prompt: "slow two" }))[0], 202, "another browser is another person, whatever its key");
+  await until(() => waiting.has("slow 0"), "the first is asked");
+  waiting.get("slow 0")();
   await until(() => ann.stages.get("slow 0")?.includes("live"), "one is done");
-  assert.deepEqual(await ask("private-ann", { prompt: "slow next" }), [429, { error: "fast" }], "a place is free, but she has sent ten in a row");
+  assert.deepEqual(await ask(ann, { prompt: "slow next" }), [429, { error: "fast" }], "a place is free, but she has sent ten in a row");
 
-  const bob = "private-bob", [status, { id }] = await ask(bob, { prompt: "quick" });
+  const [status, { id }] = await ask(bob, { prompt: "quick" });
   assert.equal(status, 202);
   await until(() => ann.stages.get("quick")?.includes("live"), "his is live");
   for (let i = 1; i < MOST; i++) assert.equal((await ask(bob, { prompt: `slow bob ${i}` }))[0], 202);
   assert.deepEqual(await ask(bob, { again: id }), [429, { error: "fast" }], "thinking again is sending, too");
   waiting.forEach((go) => go());
-  ann.close();
+  for (const one of [ann, ann2, bob]) one.close();
   await server.stop();
 });

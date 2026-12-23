@@ -55,7 +55,7 @@ async function askAndTry(t, answer, change = (html) => html) {
   });
   const { site, dir } = await open(t, { FAKE_MODEL: baseUrl });
   const html = change(await (await fetch(`${site.base}/trial`)).text());
-  const ann = site.watch(t, ANN), page = new EventTarget(), channels = [];
+  const ann = site.browse(t, ANN, { key: "sk-any-key-0123456789" }), page = new EventTarget(), channels = [];
   t.after(() => { for (const { port1 } of channels) port1.close(); });
   let frames = 0;
   const update = createTrials({
@@ -71,7 +71,7 @@ async function askAndTry(t, answer, change = (html) => html) {
     },
   });
   await until(() => ann.raw, "she is here");
-  const { id } = await (await site.post(ANN, "/prompt", { prompt: "mend it", provider: "deepseek", model: "deepseek-flash", apiKey: "sk-any-key-0123456789" })).json();
+  const { said: { id } } = await ann.ask({ prompt: "mend it" });
   let since = 0;
   const told = () => /"tried":(\{"result":[^}]*\})/.exec(ann.raw)?.[1];
   await until(() => {

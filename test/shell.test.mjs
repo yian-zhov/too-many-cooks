@@ -56,7 +56,7 @@ test("a prompt sent without a key waits for one, then goes out by itself", async
   assert.equal($("panel").open, false);
   assert.equal($("apikey").value, "");
   assert.equal(storage.getItem("key.deepseek"), KEY);
-  assert.deepEqual(prompts(), [{ prompt: "a cat", page: "home", provider: "deepseek", model: "deepseek-flash", apiKey: KEY }]);
+  assert.deepEqual(prompts(), [{ prompt: "a cat", page: "home", provider: "deepseek", model: "deepseek-flash" }]);
   assert.equal($("prompt").value, "");
 });
 
@@ -155,7 +155,7 @@ test("a prompt the server refuses is given back with the reason", async () => {
   $("panel").close();
 });
 
-test("the key goes to /key and /prompt only, and never to the stage", async () => {
+test("the key goes to /key only, and never to the stage", async () => {
   server({ pieces: [{ page: "home", name: "cat", box: [0, 0, 9, 9], html: "x", rev: 1, jobId: "j1" }], news: [], rev: 1 });
   fromStage({ running: "j1" });
   fromStage({ shared: { id: 1, piece: "cat", op: "set", key: "k", json: "1" } });
@@ -163,7 +163,7 @@ test("the key goes to /key and /prompt only, and never to the stage", async () =
   const wire = JSON.stringify([...$("stage").children].map((f) => [f.contentWindow.heard, f.src, f.attributes]));
   assert.ok(wire.includes(`"pieces"`) && wire.includes(`"go"`));
   assert.equal(wire.includes("MARKED"), false);
-  assert.deepEqual([...new Set(requests.filter((r) => JSON.stringify(r).includes("MARKED")).map((r) => r.url.split("?")[0]))].sort(), ["/key", "/prompt"]);
+  assert.deepEqual([...new Set(requests.filter((r) => JSON.stringify(r).includes("MARKED")).map((r) => r.url.split("?")[0]))].sort(), ["/key"]);
   assert.equal(requests.some((r) => r.url.includes("MARKED")), false);
   assert.ok(El.focused);
 });
@@ -239,10 +239,10 @@ test("a tug is one entry in the list that unfolds, with both prompts", () => {
 
 test("a prompt in the list is translated with the key and model of whoever clicks", async () => {
   answers["/translate"] = () => say({ text: "Ein Hut", usd: 0.0001 });
-  const [news, , button] = $("log").children[0].children[1].children, { apiKey, provider, model } = prompts().at(-1);
+  const [news, , button] = $("log").children[0].children[1].children, { provider, model } = prompts().at(-1);
   await button.onclick();
   const sent = requests.filter((r) => r.url.startsWith("/translate")).map((r) => JSON.parse(r.body));
-  assert.deepEqual(sent, [{ rev: 59, lang: "en", provider, model, apiKey }]);
+  assert.deepEqual(sent, [{ rev: 59, lang: "en", provider, model, apiKey: KEY }]);
   assert.equal(news.children[0].textContent, "Ein Hut");
 });
 
@@ -364,7 +364,7 @@ test("my change that went live shows its cost and a button that asks again with 
 
   promptAnswer = () => say({ error: "fast" }, 429);
   await button().onclick();
-  assert.deepEqual(asked(), { again: "a2", provider: "deepseek", model: "deepseek-flash", apiKey: KEY });
+  assert.deepEqual(asked(), { again: "a2", provider: "deepseek", model: "deepseek-flash" });
   assert.ok(note().textContent.includes(t("too-fast")));
   promptAnswer = () => say({ error: "own-prompts" }, 429);
   await button().onclick();

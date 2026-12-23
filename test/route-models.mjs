@@ -1,5 +1,5 @@
 // Loaded into a server under test with --import: its requests to providers go to the fake one at FAKE_MODEL,
-// and each call of the model gets three seconds instead of the kitchen's own limits.
+// and each call of the model gets CALL_MS, three seconds if that is not given, instead of the kitchen's own limits.
 import crypto from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -9,7 +9,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = (url, options) => realFetch(`${process.env.FAKE_MODEL}${new URL(url).pathname}`, options);
 
 const realTimeout = AbortSignal.timeout;
-AbortSignal.timeout = (ms) => realTimeout.call(AbortSignal, Object.values(LIMITS_MS).includes(ms) ? 3000 : ms);
+AbortSignal.timeout = (ms) => realTimeout.call(AbortSignal, Object.values(LIMITS_MS).includes(ms) ? Number(process.env.CALL_MS ?? 3000) : ms);
 
 // Writes down the mark of every address, and of any key the server should make one of, in the file KEY_MARKS, so that a test can look for
 // them. A public id is made of a private one, which is neither.

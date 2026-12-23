@@ -1,4 +1,4 @@
-// The main page when the menu says `sealed`: this browser asks the model itself, and no request to our server holds the key.
+// The main page and its worker: this browser asks the model itself, and no prompt, question or answer holds the key.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -15,10 +15,10 @@ globalThis.Worker = class {
   terminate() {}
 };
 let nextId = 0;
-const browser = await openBrowser({ words, menu: { sealed: true, demo: false, providers: menuFor(PROVIDERS) }, async answer(url, { body }) {
+const browser = await openBrowser({ words, menu: { demo: false, providers: menuFor(PROVIDERS) }, async answer(url, { body }) {
   const path = url.split("?")[0], said = body && JSON.parse(body);
   if (path === "/prompt") return say({ id: `j${++nextId}` }, 202);
-  if (path === "/key-ticket") return say({ ticket: "k1" });
+  if (path === "/key") return say({ valid: true });
   if (path === "/take") return say({ ticket: `t${said.n}`, provider: "deepseek", body: { model: "deepseek-flash" } });
   if (path === "/answer") return say({ at: said.at + said.text.length });
   return say({});
@@ -32,19 +32,12 @@ const type = async (text) => { $("prompt").value = text; await $("ask").requestS
 const mine = async (jobs, boot = "b1") => { sources[0].dispatchEvent(new MessageEvent("mine", { data: JSON.stringify({ jobs, boot }) })); await settle(); };
 const job = (id, more) => ({ id, prompt: `do ${id}`, stage: "writing", page: "home", tail: "", chars: 0, box: null, ask: null, ...more });
 
-test("a key is checked by the worker, and the prompt that waited goes out without it", async () => {
+test("a prompt that waited for a key goes out without it", async () => {
   await type("a cat");
   assert.equal($("panel").open, true);
   assert.equal(to("/prompt").length, 0);
   $("apikey").value = KEY;
   $("apikey").oninput({ inputType: "insertFromPaste" });
-  await settle();
-  assert.deepEqual(to("/key-ticket"), [{ provider: "deepseek" }]);
-  assert.deepEqual([workers.length, workers[0].url, workers[0].options], [1, "/ask-worker.js", { type: "module" }]);
-  const [{ id, check }] = workers[0].heard;
-  assert.deepEqual(check, { provider: "deepseek", apiKey: KEY, ticket: "k1" });
-  assert.equal(storage.getItem("key.deepseek"), null, "it is kept only once it works");
-  workers[0].onmessage({ data: { id, done: { valid: true } } });
   await settle();
   assert.equal(storage.getItem("key.deepseek"), KEY);
   assert.deepEqual(to("/prompt"), [{ prompt: "a cat", page: "home", provider: "deepseek", model: "deepseek-flash" }]);
@@ -54,6 +47,7 @@ test("a question for it is taken by this tab and answered by the worker, and the
   assert.equal($("answering").hidden, true);
   await mine([job("j1", { ask: { n: 1, step: "write" } })]);
   assert.deepEqual(to("/take"), [{ id: "j1", n: 1, tab: new URL(sources[0].url, "http://x").searchParams.get("tab") }]);
+  assert.deepEqual([workers.length, workers[0].url, workers[0].options], [1, "/ask-worker.js", { type: "module" }]);
   const { id, ask } = workers[0].heard.at(-1);
   assert.deepEqual(ask, { provider: "deepseek", body: { model: "deepseek-flash" }, apiKey: KEY, ticket: "t1" });
   assert.equal($("answering").hidden, false);
@@ -78,7 +72,7 @@ test("what a server before this one was making comes back into the field", async
   assert.ok($("burnt").textContent.includes(t("restarted")));
 });
 
-test("no request to our server ever held the key", () => {
-  assert.deepEqual([...new Set(requests.map((r) => r.url.split("?")[0]))].sort(), ["/answer", "/key-ticket", "/prompt", "/take"]);
-  assert.equal(JSON.stringify(requests).includes("MARKED"), false);
+test("of all requests to our server only the key check held the key", () => {
+  assert.deepEqual([...new Set(requests.map((r) => r.url.split("?")[0]))].sort(), ["/answer", "/key", "/prompt", "/take"]);
+  assert.deepEqual(requests.filter((r) => JSON.stringify(r).includes("MARKED")).map((r) => r.url.split("?")[0]), ["/key"]);
 });
