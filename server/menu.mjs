@@ -36,6 +36,7 @@ export const PROVIDERS = {
   },
   gemini: {
     name: "Google Gemini", keyPage: "https://aistudio.google.com/api-keys",
+    regional: true, // It serves some countries only. https://ai.google.dev/gemini-api/docs/available-regions
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     check: { url: "https://generativelanguage.googleapis.com/v1beta/openai/models" },
     models: [
@@ -53,8 +54,8 @@ export const PROVIDERS = {
 };
 
 // The part of the menu that the page shows.
-export const menuFor = (providers) => Object.entries(providers).map(([id, { name, keyPage, models }]) => (
-  { id, name, keyPage, models: models.map((m) => ({ id: m.id, name: m.name })) }));
+export const menuFor = (providers) => Object.entries(providers).map(([id, { name, keyPage, regional = false, models }]) => (
+  { id, name, keyPage, regional, models: models.map((m) => ({ id: m.id, name: m.name })) }));
 
 function providerOf(name) {
   if (!Object.hasOwn(PROVIDERS, name)) throw new Error("not on the menu");

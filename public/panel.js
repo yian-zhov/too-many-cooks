@@ -40,6 +40,7 @@ export function createPanel({ $, words, providers, keys, check, onReady }) {
     $("get").href = provider.keyPage;
     $("get").textContent = t("key-get", { name: provider.name });
     $("forget").hidden = !saved;
+    $("key-region").hidden = !provider.regional;
   }
 
   function drawModels() {

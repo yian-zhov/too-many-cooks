@@ -1,5 +1,5 @@
 // My change that has just gone live: what a trial of it showed, what it cost, and one click for "that did not help".
-// `ask(id)` sends the same request once more, with thought. It resolves to "ok" or a word for what went wrong.
+// `ask(id, prompt)` sends the same request once more, with thought. It resolves to "ok" or a word for what went wrong.
 // `onDraw` is called after every change to what is shown.
 const TOLD = { failed: "tried-failed", none: "tried-none", unclear: "tried-unclear" }; // What held needs no word.
 const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
@@ -25,7 +25,7 @@ export function createAgain({ $, words, ask, onDraw }) {
 
   async function send(asked, button) {
     button.disabled = true;
-    const word = await ask(asked.id);
+    const word = await ask(asked.id, asked.prompt);
     if (note === asked) show(word === "ok" ? null : { ...asked, word });
   }
 

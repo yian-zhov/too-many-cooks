@@ -285,6 +285,14 @@ The menu of providers and models is `PROVIDERS` in `server/menu.mjs`. The first 
 - Whoever runs the server could read the keys that pass through.
 - **Make a key only for this site, and give it a spending limit.** Then a key that gets out costs little and can be deleted without harm. The panel says so too.
 
+### The TLS library
+
+Not in use yet. It lets the player's browser speak TLS with the provider itself, through a tunnel of this server that sees only sealed bytes. `tls/` holds its source, a thin layer over [rustls](https://github.com/rustls/rustls), and `public/lib/sealed-tls-1.0.0/` what was built from it, with the licenses of all it contains. `tls/build.sh NEW_DIR` builds it again in a container with fixed versions and gives the same bytes; `tls/BUILT` has their SHA-256, and a test compares.
+
+- It speaks TLS 1.3 only, and only to `api.deepseek.com` and `generativelanguage.googleapis.com`.
+- For DeepSeek it trusts Amazon Root CA 1 to 4 and nobody else, for Gemini GTS Root R1 to R4 and nobody else. **If a provider moves to another authority, its requests fail until there is a new version:** change `tls/roots/`, raise the version in `tls/Cargo.toml` and in the folder's name, build, and deploy.
+- It does not ask whether a certificate was revoked.
+
 ### Fake key boxes
 
 A piece can draw a box that looks like the real one. So the stage looks at everything a visitor pastes, drops, types, composes or has filled in before any piece does. What looks like a DeepSeek or Gemini key goes no further, and the main page shows a notice that no piece can cover.
@@ -514,6 +522,9 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/site.js`, `public/places.js`, `public/place.js` | The page the visitor is on, and the way to the others |
 | `public/stream.js` | The connection that brings the news, and when it is tried again |
 | `public/panel.js`, `public/keys.js` | Choosing a model, and the player's keys |
+| `public/asking.js` | Not in use yet: answers the server's questions with the player's own model, and goes on after a break |
+| `public/ask.js`, `public/ask-worker.js`, `public/provider-ask.js`, `public/sealed-fetch.js`, `tls/` | Not in use yet: asks a provider from the browser, through a tunnel nobody can read |
+| `public/awake.js` | Keeps the screen on meanwhile |
 | `public/key-shape.js` | What the keys of the providers look like, for the stage, the main page and the server |
 | `public/own-key.js`, `public/beware.js` | Finds keys in what the stage sends on, and the notice about a fake box |
 | `public/view.js` | Shrinks the page beside the open list |

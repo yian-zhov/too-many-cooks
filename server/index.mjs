@@ -120,8 +120,9 @@ setInterval(save, SAVE_MS);
 setInterval(saveUses, SAVE_MS);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => { runner.close(); save(); saveUses(); process.exit(0); });
 
-const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
-const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "key-shape.js", "own-key.js", "beware.js", "lead.js", "ledger.js", "held.js", "pace.js", "panel.js", "light-dismiss.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
+const SEALED = "lib/sealed-tls-1.0.0/"; // See tls/build.sh.
+const TYPES = { wasm: "application/wasm", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
+const files = createFiles(PUBLIC, ["shell.js", "fx.js", "style.css", "i18n.js", "feed.js", "feed-list.js", "spots.js", "replay.js", "timeline.js", "pager.js", "keys.js", "key-shape.js", "own-key.js", "beware.js", "lead.js", "ledger.js", "held.js", "pace.js", "panel.js", "provider-stream.js", "provider-ask.js", "sealed-fetch.js", "ask-worker.js", "ask.js", "asking.js", "awake.js", "light-dismiss.js", "view.js", "shared-hub.js", "shared-link.js", "place.js", "places.js", "site.js", "stream.js", "upgrade.js", "incoming.js", "text-delta.js", "steady.js", "votes.js", "taken.js", "notes.js", "again.js", "broke.js", "translate.js", "down.js", "entered.js", "offers.js", "report.js", "trial.js", "trial-play.js", "online.js", "works.js", "share.js", "libs.js", "reactions.css", "reactions.js", "reaction-set.js", "reaction-own.js", "reaction-swarm.js", "reaction-sky.js", "stickers.css", "stickers.js", "sticker-film.js", "sticker-sheets.js", "sticker-order.js", `${SEALED}tls.js`, `${SEALED}tls_bg.wasm`, ...Object.values(LIBS).flat().map((file) => `lib/${file}`)]);
 const IMPORTS = files.imports(), PAGE = files.addressed(readFileSync(join(PUBLIC, "index.html"), "utf8")).replace("__IMPORTS__", () => IMPORTS);
 // The list of addresses is the only script that may be written into the page itself.
 const MAY_RUN = `; script-src 'self' 'sha256-${createHash("sha256").update(IMPORTS).digest("base64")}';`;
@@ -343,7 +344,7 @@ async function handle(req, res) {
     const name = url.pathname.slice(1), file = files.get(name);
     if (!file) return send(res, 404, {});
     // A library's path holds its version, so what is there never changes.
-    return sendPacked(req, res, file, { keep: name.startsWith("lib/") || url.searchParams.get("v") === file.hash, "content-type": TYPES[name.split(".").pop()], "content-security-policy": site.shellPolicy });
+    return sendPacked(req, res, file, { keep: name.startsWith("lib/") || url.searchParams.get("v") === file.hash, "content-type": TYPES[name.split(".").pop()], "content-security-policy": name === "ask-worker.js" ? site.workerPolicy : site.shellPolicy });
   }
   const words = wordsFor(req.headers["accept-language"]);
   // The tags go in last: they hold the crowd's words, in which nothing may be filled in.

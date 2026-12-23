@@ -46,7 +46,7 @@ test("a player's key and private id are found nowhere, whatever becomes of the p
   const menu = JSON.parse(page.match(/<script id="menu" type="application\/json">(.*?)<\/script>/s)[1]);
   assert.equal(menu.demo, false);
   assert.deepEqual(menu.providers.map((p) => p.id), ["deepseek", "gemini"]);
-  assert.deepEqual(Object.keys(menu.providers[0]).sort(), ["id", "keyPage", "models", "name"]);
+  assert.deepEqual(Object.keys(menu.providers[0]).sort(), ["id", "keyPage", "models", "name", "regional"]);
 
   // What the server will not take.
   for (const [order, error] of [[{}, "key"], [{ ...ORDER, apiKey: "" }, "key"], [{ ...ORDER, apiKey: `${KEY}\n${KEY}` }, "key"], [{ ...ORDER, apiKey: { KEY } }, "key"], [{ ...ORDER, model: "gemini-3.8-flash" }, "model"], [{ ...ORDER, provider: "constructor" }, "model"]]) {

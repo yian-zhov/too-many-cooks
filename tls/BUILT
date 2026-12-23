@@ -1,0 +1,12 @@
+# What tls/build.sh NEW_DIR made on 2026-12-22, on arm64, twice with the same bytes. test/sealed-tls.test.mjs compares.
+# rustc 1.100.1 (20ddd0171 2026-11-25); Debian clang version 14.0.6; wasm-bindgen 0.2.130
+95178e3a953db8dddd7d3eef57d571ad675f2961e663e02003e244bb931b96c2  public/lib/sealed-tls-1.0.0/tls.js
+8e0f7d680ee847bda35a513172b4d352ff8a40cc808d940f514a256b735b7413  public/lib/sealed-tls-1.0.0/tls_bg.wasm
+ae868e9cf81fbd58c15cfd57971a1ccdf54028cd903025640d0b75e6a88367e1  public/lib/sealed-tls-1.0.0/LICENSES.txt
+65427ec732ded96518f8cbd6bb78e7ca1723ec0a3f367b7cf44a07a89473dcf4  tls/Cargo.toml
+bb0ca84509423e3b34f8e6f3bd4425484ff2d052870843bda7850602ac20dada  tls/Cargo.lock
+6706c1785999ea71a3f144388acccbe3013f32d923ea5e06a86e9d75382d7a45  tls/build.sh
+a936d0741d6bbf5f1224126a8f9a5ffdb1c173bd1a0ec994c3bfe5304ca563d5  tls/in-container.sh
+1ede853fb1971e9d0e6e8f2567364fce39c964cdf329c0482ae9e2994c84ec6d  tls/src/lib.rs
+7c60b138af660f6918e885da1bbf4b64249bfe0713939f37a03a5c2e7f0f5173  tls/roots/amazon.pem
+e24c105446cd6fe19691948e62180eb7b42912f7884b31779cb08f758b0d8ca4  tls/roots/google.pem

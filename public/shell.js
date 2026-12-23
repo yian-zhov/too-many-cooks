@@ -1,4 +1,7 @@
 import { createAgain } from "./again.js";
+import { createAsk } from "./ask.js";
+import { createAsking } from "./asking.js";
+import { createAwake } from "./awake.js";
 import { createBeware } from "./beware.js";
 import { createBroke } from "./broke.js";
 import { createDown } from "./down.js";
@@ -48,10 +51,10 @@ const menu = JSON.parse($("menu").textContent);
 const STAGE = document.querySelector("meta[name=stage]").content;
 const me = (localStorage.me ??= crypto.randomUUID());
 // Every request with a body goes through here. A key may leave as `apiKey` and in no other way: whatever else is sent, others can read.
-// What a trial saw comes from a hidden frame, where nobody can type.
+// What a trial saw comes from a hidden frame and an answer from the model, where nobody can type.
 async function post(path, body) {
   const { apiKey: _, ...said } = body;
-  if (path !== "/tried" && watch.stops(said)) {
+  if (path !== "/tried" && path !== "/answer" && watch.stops(said)) {
     beware.show();
     return Response.json({ error: "secret" }, { status: 400 });
   }
@@ -291,10 +294,21 @@ document.addEventListener("visibilitychange", () => { lastBeat = performance.now
 addEventListener("pagehide", () => ledger.leave());
 addEventListener("pageshow", ({ persisted }) => { if (persisted) ledger.show(!document.hidden); });
 
-// The key is read from storage only in keys.js, and goes only to /prompt, /sticker, /translate and /key. The stage never hears of it.
+// The key is read from storage only in keys.js, and goes only to ask-worker.js. Until everything is asked there, it also goes to /prompt,
+// /sticker, /translate and /key. The stage never hears of it.
 const keys = createKeys({ providers: menu.providers, storage: localStorage });
 const watch = createWatch({ keys: keys.all });
+// `menu.sealed`: this browser asks the model itself. The server does not say so yet. Once it does, the other way goes, and this name with it.
+const { ask, check: checkHere } = createAsk({ keyOf: keys.of, post });
+const awake = createAwake({ document, wakeLock: navigator.wakeLock });
+const asking = createAsking({ ask, post, tab: ledger.id, storage: localStorage, document, onLost: giveBackLost, onBusy(is) {
+  awake.keep(is);
+  $("answering").hidden = !is;
+  fitNotes();
+} });
+const chosen = () => (menu.demo ? {} : menu.sealed ? keys.chosen() : keys.order());
 const panel = createPanel({ $, words, providers: menu.providers, keys, onReady: () => $("ask").requestSubmit(), async check(provider, apiKey) {
+  if (menu.sealed) return checkHere(provider, apiKey);
   try {
     const res = await post("/key", { provider, apiKey });
     return res.ok ? await res.json() : { valid: false, kind: res.status === 429 ? "rate" : "other" };
@@ -334,11 +348,26 @@ function giveBack(prompt) {
   return true;
 }
 
+// A new start of the server knows nothing of what was being made. The newest prompt goes back into the field, the others wait behind the note.
+let lost = [];
+function giveBackLost(prompts) {
+  lost = [...prompts, ...lost];
+  nextLost();
+}
+function nextLost() {
+  if (burnt || !lost.length) return;
+  const prompt = lost.at(-1);
+  lost = lost.slice(0, -1);
+  giveBack(prompt);
+  setBurnt({ prompt, word: "restarted" });
+}
+
 $("burnt").onclick = () => {
   const { prompt, word } = burnt;
   setBurnt(null);
   if (KEY_TROUBLE[word]) panel.open({ wait: giveBack(prompt), word: KEY_TROUBLE[word] });
   else { giveBack(prompt); $("prompt").focus(); }
+  nextLost();
 };
 
 function row(j) {
@@ -386,13 +415,17 @@ async function restore(rev, page) {
   }
 }
 // "That did not help": the same request about the same piece, this time with thought.
-async function askAgain(id) {
-  const order = menu.demo ? {} : keys.order();
+async function askAgain(id, prompt) {
+  const order = chosen();
   if (!order) { panel.open({ wait: false }); return "key-missing"; }
   try {
     const res = await post("/prompt", { again: id, ...order });
     const answer = await res.json();
-    if (res.ok) { remember(answer.id); return "ok"; }
+    if (res.ok) {
+      remember(answer.id);
+      if (menu.sealed) asking.add({ id: answer.id, prompt, page: site.page, ...order });
+      return "ok";
+    }
     return { gone: "stage-gone", full: "full", key: "key-bad" }[answer.error] ?? wordOf(answer.error) ?? "retry";
   } catch (e) {
     console.warn(e.message);
@@ -503,8 +536,9 @@ const site = createSite({
     if (s.news) taken.update([], s.news);
     if (!replay.open) paint();
   },
-  onMine({ jobs, taken: lost }) {
+  onMine({ jobs, taken: lost, boot }) {
     mine = jobs;
+    if (menu.sealed) asking.update({ jobs, boot });
     tryMine(jobs);
     drawMine();
     if (lost) taken.update(lost, []);
@@ -523,7 +557,7 @@ $("ask").onsubmit = (e) => {
 async function send() {
   const prompt = $("prompt").value.trim();
   if (!prompt) return $("prompt").focus();
-  const order = menu.demo ? {} : keys.order();
+  const order = chosen();
   if (!order) return panel.open({ wait: true });
   $("prompt").value = "";
   setBurnt(null);
@@ -532,7 +566,11 @@ async function send() {
   try {
     const res = await post("/prompt", { prompt, page: site.page, ...order });
     const answer = await res.json();
-    if (res.ok) return remember(answer.id);
+    if (res.ok) {
+      remember(answer.id);
+      if (menu.sealed) asking.add({ id: answer.id, prompt, page: site.page, ...order });
+      return nextLost();
+    }
     error = answer.error;
   } catch (e) {
     console.warn(e.message);
