@@ -14,14 +14,14 @@ One web page, one AI button, and everyone changes the same page at the same time
 - Anyone can throw reactions at the page, and everyone on it sees them fly. No key needed.
 - Anyone with a key can have a sticker drawn from one sentence. It moves, joins the pack of the whole site, and everyone can throw it.
 - Prompts stay as they were written. Anyone with a key can have one translated into the language of their interface, right in the list.
-- Players pick a model, paste their own API key and pay for their own prompts. Without a key anyone can still watch, vote and play.
+- Players pick a model, paste their own API key and pay for their own prompts. The key stays in their browser and never reaches the server; see [Models and keys](#models-and-keys). Without a key anyone can still watch, vote and play.
 - Pieces can share data, so the crowd can make guestbooks, scoreboards and games for many players.
 - The interface follows the browser's language. The crowd's own words are never translated.
 - The crowd's code runs in a sandboxed iframe on another origin. A script that never ends is stopped, and the rest of the page goes on; see [When a script hangs](#when-a-script-hangs).
 
 ## Run it
 
-Needs Node 22 or later. Its only dependency is the JavaScript engine for the server code of pieces.
+Needs Node 22 or later. It has two dependencies: the JavaScript engine for the server code of pieces, and `ws` for the [tunnels to the model providers](#models-and-keys).
 
 ```sh
 npm ci               # once, before the first start
@@ -51,7 +51,7 @@ This is a playground, so whoever just plays should never notice these rules. The
 | Rule | Each browser | Each address | Whole site |
 | --- | --- | --- | --- |
 | Prompts, also those of "Think again" | 10 in a row, then one every 20 seconds | 60 in a row, then one every 3 seconds | |
-| Prompts that are not done yet, in line and being cooked | 10 | 60 | 300 in line |
+| Prompts that are not done yet: in line, being cooked, or [waiting for their player](#when-the-player-leaves) | 10 | 60 | 300 in line |
 | Prompts being cooked at once | 3 | 12 | 24 |
 | Opening pages | 6 in 10 minutes | 60 in 10 minutes | |
 | Pages that only one browser has changed, without home | 3 | | |
@@ -77,7 +77,7 @@ When the whole site is full, for either of the last two rows:
 3. If there is somebody on every page, no new page can be opened, and a page that grows gives up its own oldest piece. A piece with server code on a page that has no other such piece is refused, after it was written, because only then is it known.
 4. A page that was let in just before the site became full still lands. The site is then over its limit, by at most one page for each burner, until somebody leaves a page and the next change lands.
 
-**Who is one person?** Whoever has the same browser id. Which API key somebody uses says nothing about who they are. An id is free, so there are limits for each address as well, wide enough for a school or an office behind one address. They only limit how fast and how much: people at one address are never taken for one person when they open pages, vote, or bring something back. Only when the site is full does a page that one address alone has made go first. An IPv6 address counts with its whole /64. The server keeps only a salted hash of the address, with a new salt at every start, and only in memory. It is never written, logged or sent. After a restart the limits for addresses begin anew; what each browser and the site have used that day is read from the event log.
+**Who is one person?** Whoever has the same browser id. The server does not know which API key somebody uses. An id is free, so there are limits for each address as well, wide enough for a school or an office behind one address. They only limit how fast and how much: people at one address are never taken for one person when they open pages, vote, or bring something back. Only when the site is full does a page that one address alone has made go first. An IPv6 address counts with its whole /64. The server keeps only a salted hash of the address, with a new salt at every start, and only in memory. It is never written, logged or sent. After a restart the limits for addresses begin anew; what each browser and the site have used that day is read from the event log.
 
 The server sees the address of whoever connects to it. Behind a proxy that is the proxy, so everyone would share one limit: set [`TRUST_CLIENT_IP`](#other-settings).
 
@@ -88,7 +88,9 @@ The first button at the top lists the pages, with the people on each, and opens 
 
 ### When the connection breaks
 
-A page that is open connects again by itself, also after the server was down. It waits between one second and four, by chance, and the upper limit doubles with each try up to 30 seconds, so that a crowd does not come back all at once. When the tab comes back into view or the network returns, it tries at once. Until there is news again, the header says that the connection is lost, in place of the number of people. Then what the server says holds: pieces that have not changed keep running, and what is being typed stays. What happened meanwhile is in the list of changes and is not announced. Prompts that were not done when the server stopped are lost.
+A page that is open connects again by itself, also after the server was down. It waits between one second and four, by chance, and the upper limit doubles with each try up to 30 seconds, so that a crowd does not come back all at once. When the tab comes back into view or the network returns, it tries at once. Until there is news again, the header says that the connection is lost, in place of the number of people. Then what the server says holds: pieces that have not changed keep running, and what is being typed stays. What happened meanwhile is in the list of changes and is not announced. Prompts that were not done when the server stopped are lost, but their text is not: the first tab the player looks at puts it back into the field, one prompt after the other, if it is less than half an hour old.
+
+A connection can also be dead without anybody being told. So the server sends the event `beat` on `/events` every 10 seconds, and a page that hears nothing for 30 seconds after its last news connects again. A proxy in front of the server must not buffer `/events`, or the news and the beats do not arrive in time.
 
 ### When the site is upgraded
 
@@ -200,17 +202,17 @@ The plus in the tray opens everyone's stickers. Describe one, and the player's o
 - The model answers with one animated SVG. `server/sticker-check.mjs` reads it with a parser of its own and builds a new drawing from a list of allowed elements, attributes and values. An attribute whose name does not exist in SVG is left out, as a browser would (`server/sticker-names.mjs`). Anything else is refused: scripts, event attributes, styles, `foreignObject`, images, `use`, filters, links, addresses other than `#id`, doctypes and entities. So is a drawing that does not move.
 - What is kept and sent is that new drawing as JSON, never an SVG that could be opened as a page. Browsers use it only as a picture, in an `<img>`, a cursor or on the canvas.
 - A browser need not move an animated SVG that is drawn on a canvas. So `public/sticker-film.js` computes 24 still pictures of one round, and the canvas shows the one for the moment. At most 16 stickers are kept that way, about 25 MB; with more in the air at once, the others are not drawn until one of them rests. With reduced motion the first picture is shown.
-- A sticker is known by a short id, and only that travels with a reaction. The drawing is fetched once from `GET /sticker/<id>`, which browsers may keep for good. `GET /stickers` is the pack.
+- A sticker is known by a short id, and only that travels with a reaction. The drawing comes from `GET /sticker/<id>`. Browsers keep it, but ask each time whether it is still there, because it may have been taken down. `GET /stickers` is the pack.
 - How often each was thrown is counted together for 5 seconds and takes at most a fifth of the bytes that reactions may use. An open pack is fetched again 15 to 20 seconds after it has changed.
 
 | Limit | Value |
 | --- | --- |
 | The pack | 200 stickers; a new one replaces the one nobody has thrown for longest |
-| Each person | 10 in the pack, after which their own oldest unused one goes; one at a time, 3 at once and one more every 10 seconds |
-| Drawn at once | 20 for the whole site, 100 more wait in line |
+| Each person | 10 in the pack, after which their own oldest unused one goes; the page has one drawn at a time; 3 in a row, then one every 10 seconds |
+| Drawn at once | 20 for the whole site. There is no line: the next one is refused |
 | One drawing | 8,000 bytes, 60 shapes, 40 animations, rounds of at most 3 seconds; 2 minutes to answer |
 
-`POST /sticker?me=...` with `{"prompt", "provider", "model", "apiKey"}` answers with one line of JSON for each step, the last being `"live"` or `"failed"` with the reason. It answers 400 `key` or `model`, 409 `busy`, 429 `fast` or `network-busy` and 503 `full`. If the player leaves, the drawing is finished all the same, because it is paid for. Only the first 6 characters of a maker's public id are shown.
+`POST /sticker` orders one. The answer has the question for the model and a ticket. The player's browser [asks the model](#models-and-keys) and brings the whole drawing with `POST /sticker/done`, which says whether it is in the pack or why not. The error codes are in [Requests and error codes](#requests-and-error-codes). If the player leaves before that, there is no sticker, and the provider still charges for what it has drawn. Only the first 6 characters of a maker's public id are shown.
 
 The pack is in `<EVENT_LOG>.stickers.jsonl` and the counts are in `<EVENT_LOG>.sticker-uses.json`, saved at most once a second. A crash can lose the last second of counts.
 
@@ -271,23 +273,39 @@ The server picks the language from `Accept-Language` and sends the page already 
 
 ### Translating a prompt
 
-Below each prompt in the list, and below the one the replay stands at, is a button that translates it with the viewer's own model and key. Without a key it opens the key panel, and the translation goes on once there is one. The translation appears below the original, says what it cost, and is folded away by another click. It is kept in the memory of that page only: it is not stored, not logged and not sent to anyone else, and a reload forgets it.
+Below each prompt in the list, and below the one the replay stands at, is a button that translates it with the viewer's own model and key. Without a key it opens the key panel, and the translation goes on once there is one. The translation appears below the original, says what it cost, and is folded away by another click. It is kept in the memory of that page only: our server never gets it, nobody else sees it, and a reload forgets it.
 
-`POST /translate?me=...` with `{"rev", "lang", "provider", "model", "apiKey"}` takes the number of a change and never a text, so it cannot serve as a translator for anything else. It answers `{"text", "usd"}`, or `{"why", "usd"}` if the model failed; 400 `key`, `model` or `lang`; 404 `rev` if no prompt was behind that change; 410 `down` if it was taken down, also while it was being translated; and 429 `fast` after 10 at once and one more every two seconds. The model gets the prompt as a quoted string and is told that nothing in it is an order. It does not think, or as little as it can, has 45 seconds, and may answer with up to 1,500 characters.
+`POST /translate` with `{"rev", "lang", "provider", "model"}` takes the number of a change and never a text, so it cannot serve as a translator for anything else. It answers with the question for the model, a ticket, and the prices from which the browser works out the cost. Each person has 10 at once and one more every two seconds. The model gets the prompt as a quoted string and is told that nothing in it is an order. It does not think, or as little as it can, has 45 seconds, and may answer with up to 1,500 characters.
 
 ## Models and keys
 
 The menu of providers and models is `PROVIDERS` in `server/menu.mjs`. The first provider is the default, and so is the first model of each. The server sends the menu with the page and accepts nothing that is not on it.
 
-- A key is kept in the player's browser, one per provider, after the provider has accepted it in a free request (`POST /key`).
-- Each prompt, sticker and translation carries the key to this server, which passes it to the provider. The server holds it in memory until that request is finished. It never writes, logs or broadcasts it. What stays in memory until the server stops is a salted hash, to tell [who has opened how many pages](#room-for-everyone).
+**The server never receives a player's key.** The player's browser speaks TLS with the model provider itself, and the server only passes the sealed bytes on:
+
+1. The server writes the question for the model and tells the player's own tabs about it. One tab takes it and gets a ticket, which is good for this one question and one tunnel.
+2. The tab opens the tunnel, a WebSocket at `/wire/<provider>`. The server connects it to that provider and to nothing else. Inside, the browser checks the provider's certificate, and only then sends the question and the key, encrypted.
+3. The browser decrypts the answer and brings its text to the server, part by part. The key is not in it.
+
+**What this assures:** neither the server nor its logs, nor anyone on the way to the provider, gets the key. The server does know the questions, which it wrote, the answers it is brought, and how many bytes went through.
+
+**What it does not assure:** the code of the page comes from the site. Whoever runs the site, or breaks into it, can change that code so that it takes the key, and players would not notice. So you still have to trust the site.
+
+**Make a key only for this site, and give it a spending limit.** Then a key that gets out costs little and can be deleted without harm. The panel says so too.
+
+- A key is kept in the browser's `localStorage`, one per provider, after the provider has accepted it in a free request. That request goes through a tunnel as well.
+- Requests are made in `public/ask-worker.js`. Its content security policy lets it reach the tunnels and the TLS library, and nothing else.
 - The stage, where the crowd's code runs, is on another origin and is never told the key. A piece can still ask for it; see [Fake key boxes](#fake-key-boxes).
-- Whoever runs the server could read the keys that pass through.
-- **Make a key only for this site, and give it a spending limit.** Then a key that gets out costs little and can be deleted without harm. The panel says so too.
+
+**The server has to take the browser's word** for what the model said:
+
+- The tokens used, and so the cost shown, are what the browser reports. The number is shown to that player alone, and nothing depends on it.
+- A changed browser can bring any text as the answer. What it brings goes through the same checks as every answer, but nobody can tell whether a piece was made from its prompt, or by a model at all. The list says so.
+- For the same reason a provider's content filter can be got around. If you run a site, look at the [reports](#before-going-public) often.
 
 ### The TLS library
 
-Not in use yet. It lets the player's browser speak TLS with the provider itself, through a tunnel of this server that sees only sealed bytes. `tls/` holds its source, a thin layer over [rustls](https://github.com/rustls/rustls), and `public/lib/sealed-tls-1.0.0/` what was built from it, with the licenses of all it contains. `tls/build.sh NEW_DIR` builds it again in a container with fixed versions and gives the same bytes; `tls/BUILT` has their SHA-256, and a test compares.
+This is what lets the browser speak TLS inside the tunnel. `tls/` holds its source, a thin layer over [rustls](https://github.com/rustls/rustls), and `public/lib/sealed-tls-1.0.0/` what was built from it, with the licenses of all it contains. `tls/build.sh NEW_DIR` builds it again in a container with fixed versions and gives the same bytes; `tls/BUILT` has their SHA-256, and a test compares.
 
 - It speaks TLS 1.3 only, and only to `api.deepseek.com` and `generativelanguage.googleapis.com`.
 - For DeepSeek it trusts Amazon Root CA 1 to 4 and nobody else, for Gemini GTS Root R1 to R4 and nobody else. **If a provider moves to another authority, its requests fail until there is a new version:** change `tls/roots/`, raise the version in `tls/Cargo.toml` and in the folder's name, build, and deploy.
@@ -325,11 +343,9 @@ Games get every key press as it is, also held down. A word such as `disk-` follo
 
 This is not quite the same as no network. Tried with Chromium in December 2026, `<link rel="prerender">` still sends a request to any address, and a frame, or the stage itself, that is sent to another address still makes the browser look up its name before the policy stops it. No code on a page can prevent the last one. So a piece can tell a server elsewhere what it knows, and that someone is watching. That is why a key must not get into the stage in the first place. `dns-prefetch` and `preconnect` could not be tried, and neither could Firefox and Safari.
 
-`POST /prompt` answers 400 with `{"error":"key"}` if the key is missing or malformed, `{"error":"secret"}` if there is a key in the prompt, and `{"error":"model"}` if the model is not on the menu. If the prompt would open a page and may not, it answers 409 `own-pages`, 429 `pages-fast` or 503 `site-full`. With 10 prompts of the same person not done yet it answers 429 `own-prompts`, for somebody who sends too fast 429 `fast`, for an address with too much under way or too fast 429 `network-busy`, and when the day's limit is used up 429 `day-full`, see [Room for everyone](#room-for-everyone). It answers 503 `full` when 300 wait in line. With `{"again": "<job id>"}` instead of a prompt it thinks again about an answer of the last ten minutes, by the same rules; that also answers 410 `gone`, and 429 `fast` after 3 at once and one more every 10 seconds. A failing model is never replaced by the demo cook.
-
 ## How a prompt is cooked
 
-Each prompt takes two calls of the model, and a third if the answer cannot be used or does not hold when it is tried.
+Each prompt takes two calls of the model, and a third if the answer cannot be used or does not hold when it is tried. The server writes each question, and the [player's browser asks it](#models-and-keys).
 
 1. **Plan.** A cheap call without deep thinking sees a list of the pieces and what this visitor asked for lately. It says which piece the request is about, what kind of change it is, and whether the writer has to think.
 2. **Write.** The model sees the whole code of that one piece, its notes, the earlier requests about it and the errors its script threw in its author's browser. Of the rest of the page it sees one line for each piece, and at most three other pieces' code if the plan asks for them. It answers with edits ("find this, put that") or with whole new code.
@@ -345,16 +361,68 @@ If neither answer can be used, nothing goes live and the prompt fails with one o
 
 If someone else has changed the piece since the model was shown it, the two changes are put together, and the result is compiled, measured, tried and played like new code. If it does not run, that counts as an answer that cannot be used: the model gets the newest code, where the piece lies now, and what was wrong. If that does not help either, the later change takes the whole piece, which stays where it lies unless the change has moved it. If the piece changes while the mixture is played, it is played once more with the newest version; after that it goes live as "Not tried out" unless it failed.
 
-One prompt gets at most two answers, whatever was wrong, and 8 minutes for them. If its author has left or the browser says nothing for 25 seconds, the change goes live and is marked "Not tried out". The check never goes live; it and what was seen are told to nobody but the author and the model. The browser fetches a draft from `GET /draft` and answers with `POST /tried`; only the author can do either.
+One prompt gets at most two answers, whatever was wrong, and 8 minutes for them. If its author has left when it is to be tried, or the browser says nothing for 25 seconds, the change goes live and is marked "Not tried out". The check never goes live. The browser fetches a draft from `GET /draft` and answers with `POST /tried`; only the author can do either.
 
 - It thinks about bugs, new features, big new things and every complaint, and always when the piece has known errors, when an answer is mended, and when the player presses "think again" beside a result of the last ten minutes.
-- What is sent has a fixed budget however full the page is: 5,500 tokens for the plan, 32,000 to write, 68,200 to mend. `server/context.mjs` has the share of each part.
-- The notes say what a piece is, what has to stay and what does not work yet. The model writes them for whoever changes the piece next. They are kept with each version and never go to browsers.
-- The player sees what the prompt cost, from the token counts the provider reports and the prices on the menu.
+- What is sent has a fixed budget however full the page is: 5,700 tokens for the plan, 32,000 to write, 68,200 to mend. `server/context.mjs` has the share of each part.
+- The notes say what a piece is, what has to stay and what does not work yet. The model writes them for whoever changes the piece next. They are kept with each version, and go to the browser of whoever changes the piece, as a part of the question.
+- The player sees what the prompt cost, from the token counts the provider reports and the prices on the menu. The [browser passes the counts on](#models-and-keys).
+- A failing model is never replaced by another one or by the demo cook. If the server cannot reach the provider, the prompt fails with `model-unreachable`: "This site cannot reach this provider right now. Try again later, or choose another provider."
+
+### Server code is as good as public
+
+The questions go through the browser of whoever sent the prompt, so that person can read them:
+
+- the whole code of the piece, with its server code, its notes and the errors of its script
+- the code of up to three other pieces the plan asks for. A changed browser can write the plan itself and name any piece of the site
+- what was seen when the change was tried. If it did not hold, that is also written into the notes, for whoever changes the piece next
+
+The page itself shows nobody the server code, but anyone can get it this way. **So never write a secret into it as a constant:** no password, no answer to a riddle, no hidden number. Make it with `random()` while the code runs and keep it in a variable. The model is told this, too.
+
+### When the player leaves
+
+The player's browser asks the model, so a prompt needs an open tab of its player until it is done. While a tab is asking, it keeps the screen on, if the browser allows that.
+
+- **When somebody counts as away:** nobody has come for a question for 15 seconds, or the tab that took it has had neither its tunnel nor its `/events` for 15 seconds. The prompt then says "Waiting for you to come back" and gives up its burner, so somebody else's can be cooked.
+- **When they are back:** as soon as the player looks at a tab of the site in the same browser, the prompt is first in line. It goes on with the step that was cut off, which is the plan, the answer or the second answer. That step starts from its beginning; the steps before it stay done.
+- **What it costs:** what the provider had written before the break is charged all the same, and then the whole step again. The cost shown does not have the part that was cut off, because no count came for it.
+- **When it is given up:** after 10 minutes away, all absences of one prompt together, it fails with `away`. The same step is asked at most 5 times; if the fifth is cut off as well, the prompt fails, too. Time away does not count towards the 8 minutes.
+
+If only the tunnel breaks and the tab is still there, the step is asked again at once. That counts as one of the 5 times.
+
+### Requests and error codes
+
+Every POST of the main page has the browser's private id in its address, `?me=...`, and a JSON body. Errors are `{"error": "<code>"}`. Any POST can get these:
+
+| Answer | Meaning |
+| --- | --- |
+| 403 `origin` | It does not come from the main page |
+| 400 `me`, 400 `body` | There is no id, or the body is too long or not JSON |
+| 400 `old` | There is an `apiKey` in it. Only a page that is older than the server sends one. The key is not used, kept or logged |
+| 400 `secret` | Something in it looks like a key. Answers of the model are not looked at |
+
+| POST | Body | Answer | Errors |
+| --- | --- | --- | --- |
+| `/prompt` | `{"prompt", "page", "provider", "model"}` | 202 `{"id"}` | 400 `empty`, `page` or `model`; 409 `own-pages`; 429 `own-prompts`, `fast`, `network-busy`, `pages-fast` or `day-full`; 503 `site-full`, or `full` when 300 wait in line |
+| `/prompt`, to think again about an answer of the last ten minutes | `{"again": "<job id>", "provider", "model"}` | 202 `{"id"}` | 400 `model`; 410 `gone`; 429 `own-prompts`, `network-busy`, or `fast` after 3 at once and one more every 10 seconds; 503 `full` |
+| `/take`, to get a question | `{"id", "n", "tab"}` | 200 `{"ticket", "provider", "body"}` | 400 `bad`; 409 `taken`, another tab has it; 410 `gone`, it is off |
+| `/take`, to say that the player is back | the same with `"n": 0` | 202 `{}` | 410 `gone`, the prompt was not away |
+| `/answer`, to bring a part of an answer | `{"ticket", "at", "text"}`, and `"end"` with the last one | 200 `{"at"}`, how many characters are there | Without a code: 400, it makes no sense; 409 `{"at"}`, go on from there; 410, nobody waits for it any more |
+| `/sticker` | `{"prompt", "provider", "model"}` | 200 `{"id", "ticket", "body"}` | 400 `empty` or `model`; 429 `fast` or `network-busy`; 503 `full` |
+| `/sticker/done` | `{"ticket", "text", "usage"}` | 200 `{"ok": true, "usd"}`, or `{"why", "what", "usd"}` if it was not let into the pack | 400 `bad`; 410 `gone` |
+| `/translate` | `{"rev", "lang", "provider", "model"}` | 200 `{"ticket", "body", "rates"}` | 400 `lang` or `model`; 404 `rev`, no prompt was behind that change; 410 `down`, it was taken down; 429 `fast` |
+| `/key-ticket`, for the tunnel that checks a key | `{"provider"}` | 200 `{"ticket"}` | 400 `model`; 429 `fast` |
+
+- What the codes about limits mean is in [Room for everyone](#room-for-everyone).
+- The question comes on the player's own `/events`, as `{"n", "step"}` beside the prompt it belongs to. `body` is the whole request for the provider, without the key.
+- `"end"` is `{"ok": true, "usage"}` or `{"error", "usage"}`, where the error is `key`, `balance`, `rate`, `length`, `declined`, `unreachable` or `other`.
+- In the demo, `/take`, `/sticker` and `/translate` also give the answer, as `canned`. The page plays it, and there are no tunnels.
+
+**The tunnel** is a WebSocket at `/wire/deepseek?ticket=...` or `/wire/gemini?ticket=...`. It is refused with 403 from another origin, 404 for another provider, 410 if the ticket is used up or its question is off, and 429 with more than 5 tunnels open for one person, 16 for one address or 64 for the whole site. The browser may send 1 MB through it. What may come back is 2 MB for a plan or a translation, 8 MB for a sticker or an answer without thinking, 24 MB for an answer with thinking, and 256 KB for a key check. If the server ends the tunnel, the WebSocket's close reason says why, for example `unreachable`, `late` or `over`.
 
 ## Trying models
 
-Two commands show how good the answers are. The first costs money, needs the network and goes through the site's own kitchen and cook. The second runs the code the models wrote, so give it no network. Both need `npm ci`.
+Two commands show how good the answers are. The first costs money and needs the network. It uses the site's own kitchen and questions, but asks the providers directly, with your keys and without a tunnel. The second runs the code the models wrote, so give it no network. Both need `npm ci`.
 
 ```sh
 node tools/eval-run.mjs --suite edit --models deepseek-flash --concurrency 10 < keys > edit.jsonl   # keys: one line, {"deepseek":"...","gemini":"..."}
@@ -399,15 +467,17 @@ A browser makes up a private id, which is what lets it vote and send prompts as 
 
 ## Load test
 
-With the server running in demo mode (`DEMO=1`), because the crowd has no keys:
+With the server running in demo mode (`DEMO=1`):
 
 ```sh
 npm run crowd -- 200 200 100     # viewers, prompts, players
 ```
 
-It prints the answer codes, the slowest answer, the traffic per viewer, how long a change takes to reach a viewer and the longest gap between updates. `SHELL_ORIGIN` points it at another address, and `HOLD_MS` (default `15000`) sets how long it keeps watching. Players are optional and flood the shared data of the score game. The prompts really change the page. After the first eight, each has a number of its own, because a dish that is there already is no change.
+The crowd has no keys. It takes the questions about its own prompts as a browser does, and plays the demo's answers that come with them. For a server that is not in demo mode, set `FAKE_MODEL` to the address of a stand-in for the provider. The crowd asks it directly, so this does not test the tunnels.
 
-The crowd comes from one address, so of the prompts it sends at once only [the first 60](#room-for-everyone) are accepted and the others get 429. The numbers for 200 prompts below are from before there was that limit.
+It prints the answer codes, the slowest answer, the traffic per viewer, how long a change takes to reach a viewer, the longest gap between updates, and how far the prompts came. `SHELL_ORIGIN` points it at another address, and `HOLD_MS` (default `15000`) sets how long it keeps watching. Players are optional and flood the shared data of the score game. The prompts really change the page. After the first eight, each has a number of its own, because a dish that is there already is no change.
+
+The crowd comes from one address, so of the prompts it sends at once only [the first 60](#room-for-everyone) are accepted and the others get 429. The numbers for 200 prompts below are from before there was that limit, and from when the server played the demo's answers itself.
 
 For reactions, everyone on one page and all throwing:
 
@@ -415,6 +485,8 @@ For reactions, everyone on one page and all throwing:
 DEMO=1 node --import ./tools/load-probe.mjs server/index.mjs     # prints the server's load every 5 seconds
 node tools/react-crowd.mjs 2000 2000 20                          # viewers, throwers, seconds; STICKERS=1 throws the pack too
 ```
+
+It also sends two prompts a second, always the same four, so most of them end as failed. That does not change what it measures.
 
 Measured with 2,000 viewers, the server held to 2 cores, and the crowd simulated on the same machine, so without a real network:
 
@@ -450,7 +522,7 @@ Chrome drew 120 frames a second under the reactions, the slowest in 9 ms; with i
 
 ## The film
 
-`tools/film.mjs` films somebody who types one sentence into a guestbook while nine others change the colors, the letters, the button, the 3D plate, the clock and the layout around it, and the last one makes it rain dumplings. **The answers of the model were written beforehand**, in `tools/film/pieces.mjs`, so it costs nothing. All else happens as it is seen: the real server, ten browser identities, no cuts, and every picture at the time it was taken. The nine have asked their browsers for less motion, which spares the machine.
+`tools/film.mjs` films somebody who types one sentence into a guestbook while nine others change the colors, the letters, the button, the 3D plate, the clock and the layout around it, and the last one makes it rain dumplings. **The answers of the model were written beforehand**, in `tools/film/pieces.mjs`, so it costs nothing. The browsers ask a stand-in for the provider directly, without the tunnel and its TLS. All else happens as it is seen: the real server, ten browser identities, no cuts, and every picture at the time it was taken. The nine have asked their browsers for less motion, which spares the machine.
 
 ```sh
 node tools/film.mjs out     # needs Playwright with Chromium, and ffmpeg with libx264 for film.mp4
@@ -483,16 +555,16 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `server/origins.mjs` | The two origins and their content security policies |
 | `server/reactions.mjs` | Merges the reactions, and their limits |
 | `server/svg-parse.mjs`, `server/sticker-check.mjs`, `server/sticker-names.mjs` | Reads a drawn sticker, and what is allowed in one |
-| `server/sticker-rules.mjs`, `server/sticker-studio.mjs`, `server/sticker-demo.mjs` | What the model is told, the line of stickers being drawn, and the demo's |
+| `server/sticker-rules.mjs`, `server/sticker-studio.mjs`, `server/sticker-demo.mjs` | What the model is told, ordering a sticker and handing it in, and the demo's |
 | `server/stickers.mjs`, `server/sticker-disk.mjs` | The pack, and its files |
-| `server/translate.mjs`, `server/translate-rules.mjs` | Translating the prompt of a change, and what the model is told |
+| `server/translate.mjs`, `server/translate-rules.mjs` | The question that translates the prompt of a change, and what the model is told |
 | `server/live.mjs` | What each viewer is sent, ten times a second |
 | `server/version.mjs`, `public/text-delta.js`, `public/incoming.js` | A piece that changes: whoever has the version before it is sent only what is new of its text, everyone else all of it |
 | `server/files.mjs` | The files browsers are sent: read and compressed once, each at an address of its own for each content |
 | `server/build.mjs`, `public/upgrade.js` | The version of the site, and loading an open page again when there is another one |
 | `server/takedown.mjs`, `server/reports.mjs`, `server/desk.mjs`, `server/admin.mjs`, `server/admin-page.mjs` | What is down, what was reported (kept in `<EVENT_LOG>.reports.jsonl` with public ids; keep it private), what can be done about it, and the login |
 | `server/http.mjs` | Reading and sending JSON |
-| `server/wire.mjs`, `server/client-hello.mjs` | Not in use yet: the tunnels through which a player's browser speaks TLS with its provider, and the check of whom it wants to speak with |
+| `server/wire.mjs`, `server/client-hello.mjs` | The tunnels through which a player's browser speaks TLS with its provider, and the check of whom it wants to speak with |
 | `server/egress.mjs` | The only way out for the server's container: a proxy to the model providers and to nothing else |
 | `Dockerfile`, `compose.yaml`, `deploy/`, `.env.example` | The setup described in `docs/deploy.md` |
 | `server/language.mjs` | Picks the language and writes the page in it |
@@ -508,8 +580,8 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `tools/trial-apart.mjs`, `tools/trial-child.mjs` | The same for the eval, without a browser |
 | `server/instructions.mjs`, `server/prices.mjs` | The instructions for the model that writes, and what a call costs |
 | `server/menu.mjs`, `server/questions.mjs` | The menu of models, and the whole request a model gets at each step |
-| `public/provider-stream.js`, `tools/key-cook.mjs` | Reads what a provider answers; the cook that asks with a key |
-| `server/remote-cook.mjs`, `server/tickets.mjs` | Not in use yet: a cook without a key, whose answers the player's browser brings, and the tickets for that |
+| `public/provider-stream.js`, `tools/key-cook.mjs` | Reads what a provider answers; a cook that asks with a key, for the eval only |
+| `server/remote-cook.mjs`, `server/tickets.mjs`, `server/absence.mjs` | A cook without a key, whose answers the player's browser brings; the tickets for that; and whether the player is away |
 | `public/index.html`, `public/style.css` | The main page |
 | `public/shell.js` | Prompts, and the watchdog that rebuilds a hung stage |
 | `public/ledger.js`, `public/held.js` | Whose turn it was when a page hung, for the page after it, and the scripts this browser holds back |
@@ -522,8 +594,9 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/site.js`, `public/places.js`, `public/place.js` | The page the visitor is on, and the way to the others |
 | `public/stream.js` | The connection that brings the news, and when it is tried again |
 | `public/panel.js`, `public/keys.js` | Choosing a model, and the player's keys |
-| `public/asking.js` | Not in use yet: answers the server's questions with the player's own model, and goes on after a break |
-| `public/ask.js`, `public/ask-worker.js`, `public/provider-ask.js`, `public/sealed-fetch.js`, `tls/` | Not in use yet: asks a provider from the browser, through a tunnel nobody can read |
+| `public/asking.js` | Answers the server's questions with the player's own model, and goes on after a break |
+| `public/ask.js`, `public/ask-worker.js`, `public/provider-ask.js`, `public/sealed-fetch.js`, `tls/` | Asks a provider from the browser, through a tunnel the server cannot read |
+| `public/errand.js`, `public/canned.js`, `public/cost.js` | One question for a sticker or a translation; playing the demo's answers; what an answer cost |
 | `public/awake.js` | Keeps the screen on meanwhile |
 | `public/key-shape.js` | What the keys of the providers look like, for the stage, the main page and the server |
 | `public/own-key.js`, `public/beware.js` | Finds keys in what the stage sends on, and the notice about a fake box |
@@ -558,7 +631,7 @@ The server code of pieces runs in a process of its own. It took 64 MB with 1 suc
 | `public/stickers.js`, `public/stickers.css`, `public/sticker-order.js` | The pack in the tray, and making a sticker |
 | `public/sticker-film.js`, `public/sticker-sheets.js` | The pictures of one round, and the sheets the canvas draws from |
 | `tools/react-crowd.mjs`, `tools/load-probe.mjs` | The load test for reactions |
-| `tools/crowd.mjs` | The load test |
+| `tools/crowd.mjs`, `tools/player.mjs` | The load test, and those of both crowds who send prompts |
 | `tools/film.mjs`, `tools/film/` | The film, and what it checks |
 | `tools/eval-run.mjs`, `tools/eval-judge.mjs` | Asking real models, and judging what they made |
 | `tools/eval-suites.mjs`, `tools/eval-cases.mjs`, `tools/eval-triage-cases.mjs`, `tools/eval-turn-cases.mjs`, `tools/eval-keep-cases.mjs`, `tools/eval-page-cases.mjs`, `tools/eval-sticker-cases.mjs`, `tools/eval-scenes.mjs`, `tools/fixtures/` | What the eval asks, and the pages it starts from |
@@ -571,10 +644,10 @@ The setup in [docs/deploy.md](docs/deploy.md) takes care of HTTPS, the stage's d
 
 - **Give the stage its own domain.** Use a wildcard subdomain of a domain that serves nothing else, such as `STAGE_ORIGIN=https://s{n}.stage.example`, with wildcard DNS, a wildcard certificate and a reverse proxy in front of the server; [the setup](docs/deploy.md#put-it-on-the-internet) has the last two. Recovery depends on the browser giving a new subdomain a new process. Browsers may group subdomains of one registrable domain into one process. Tried on a real domain with Chromium 159 on 2026-12-22, with one viewer: a piece with an endless loop was dropped and a new stage was there after about 5 seconds, while the main page never stood still for more than about 50 milliseconds. Firefox and Safari have not been tried.
 - **Cut the server code off from the network.** The engine that runs the server code of pieces has no network, but if someone breaks out of it, Node 22 does not stop its process from opening connections. [The setup](docs/deploy.md#security) lets the server's container reach only the model providers.
-- **Illegal content.** Nothing is checked beforehand and nothing goes by itself. Visitors report with the flag in the header, below a prompt or in the sticker pack, without a key; whoever holds `ADMIN_KEY` takes down; `/admin` lists what was reported, the most reported first, and takes down, undoes or ignores with one click. Later versions that began with a thing or were merged with it are listed with it, to be decided on one by one. A preview there runs only on request, in a frame of the stage's origin and without shared data. A takedown covers one prompt with every copy of what it made, or one sticker: it leaves the page, the history, `/at`, the replay and shared data at once, its server code stops, no model hears of it, and a restart changes nothing. It is one more line in the event log, and the content itself stays in the files on the server, so that it can be undone; whoever must erase it for good has to do that by hand. The version before does not come back by itself. A later version of the same piece may still hold the same thing and keeps its shared data, so look at the other versions in the item and take them down one by one. An open page drops it from the screen, the replay, the list, the tray and its memory as soon as it hears of it, and starts a new stage if it had drawn it; the list then says that the site owner took something down. A changed browser can still keep what it was sent. The number of reporters is only a hint, because anyone can make up more ids.
+- **Illegal content.** Nothing is checked beforehand and nothing goes by itself. Do not rely on the providers' content filters, which a changed browser [can get around](#models-and-keys), and look at the reports often. Visitors report with the flag in the header, below a prompt or in the sticker pack, without a key; whoever holds `ADMIN_KEY` takes down; `/admin` lists what was reported, the most reported first, and takes down, undoes or ignores with one click. Later versions that began with a thing or were merged with it are listed with it, to be decided on one by one. A preview there runs only on request, in a frame of the stage's origin and without shared data. A takedown covers one prompt with every copy of what it made, or one sticker: it leaves the page, the history, `/at`, the replay and shared data at once, its server code stops, no model hears of it, and a restart changes nothing. It is one more line in the event log, and the content itself stays in the files on the server, so that it can be undone; whoever must erase it for good has to do that by hand. The version before does not come back by itself. A later version of the same piece may still hold the same thing and keeps its shared data, so look at the other versions in the item and take them down one by one. An open page drops it from the screen, the replay, the list, the tray and its memory as soon as it hears of it, and starts a new stage if it had drawn it; the list then says that the site owner took something down. A changed browser can still keep what it was sent. The number of reporters is only a hint, because anyone can make up more ids.
 - **Limits per person.** The queue shares its burners fairly between people, but a person is only an id the browser makes up for itself. Anyone can invent more ids, which also give more votes. The limit on shared data is per id too; the limits per piece, per page and on sending hold for everyone together. Key checks are limited per id and to about 5 a second for everyone together. Prompts, stickers, opening pages and what the history grows by are [limited for each address as well](#room-for-everyone), so there a new id is not enough, but someone with several addresses gets the limit several times.
 - **Limit by address.** The server has some, see [Room for everyone](#room-for-everyone), but behind a proxy it needs `TRUST_CLIENT_IP` to know the visitors apart. [The setup](docs/deploy.md#security) sets that, and more limits in Caddy. They do not cover how many `/events` connections one address keeps open: each counts as somebody on the page.
-- **HTTPS.** Keys pass through this server, so the main page needs HTTPS. [The setup](docs/deploy.md#put-it-on-the-internet) has it.
+- **HTTPS.** The main page needs it: without it, anyone on the way can change the page's code and take the players' keys. [The setup](docs/deploy.md#put-it-on-the-internet) has it.
 - **Fake key forms.** The crowd's code can draw a form that asks for a key. What looks like one is stopped before a piece gets it, but [not every trick](#fake-key-boxes) is, and what a piece knows [can leave the browser](#what-keeps-the-stage-apart). Tell your players to make a key only for your site, with a spending limit. The real panel is a dialog over the whole page, outside the stage.
 - **Real models.** All four models on the menu were tried with the eval on 2026-12-21; the results are in the comments of `server/menu.mjs`. Small changes to the instructions since then have not been tried again; see [Trying models](#trying-models).
 

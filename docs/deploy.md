@@ -42,7 +42,7 @@ Three containers run on one machine:
 | --- | --- | --- |
 | `caddy` | HTTPS, certificates, limits for each address | The internet |
 | `app` | The site | Only the other two containers |
-| `egress` | The way out for `app` | Opens connections to the model providers and refuses all others |
+| `egress` | The way out for `app`, which carries the tunnels between the players' browsers and the model providers | Opens connections to the model providers and refuses all others |
 
 ### What you need
 
@@ -174,10 +174,13 @@ Four things your proxy must do:
 
 - **Say who the visitor is.** It must set `X-Forwarded-For` to the visitor's address and throw away what the visitor sent under that name. Caddy does this by itself. For nginx it is `proxy_set_header X-Forwarded-For $remote_addr;`. Otherwise the limits hit everyone together, or anyone can get around them.
 - **Keep the name.** The `Host` header must arrive as the visitor sent it. nginx needs `proxy_set_header Host $host;`.
-- **Pass on `/events` at once.** Caddy does; leave out `flush_interval -1`, because with it people who have left can still be counted as here. nginx needs `proxy_buffering off;` and a long `proxy_read_timeout`.
-- **Pass on WebSockets.** `/wire/` is one. Caddy does this by itself. nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` there, and a `proxy_read_timeout` of more than 30 seconds.
+- **Pass on `/events` at once, without a buffer.** The server says `beat` there every 10 seconds, and a page that hears nothing for 30 seconds connects again. With a buffer, the news comes late or not at all, and pages connect again and again. Caddy passes it on at once; leave out `flush_interval -1`, because with it people who have left can still be counted as here. nginx needs `proxy_buffering off;` and a long `proxy_read_timeout`.
+- **Pass on WebSockets.** The players' browsers reach the model providers through `/wire/`, so without them no prompt works, and no key can be checked. Caddy does this by itself. nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` there, and a `proxy_read_timeout` of more than 30 seconds.
 
-Your proxy's own log may hold a visitor's private id, which is part of the address (`?me=`), and the ticket of a tunnel (`?ticket=`). Whoever has the id can act as that visitor. A Caddy writes it down whenever somebody leaves, even without an access log. To keep it out, put what is in `deploy/private-log.caddy` among your Caddy's global options; it does not work inside a site.
+**Keep `me` and `ticket` out of your proxy's log.** Both are part of addresses: `?me=` is a visitor's private id, and whoever has it can act as that visitor. `?ticket=` opens one tunnel to a provider.
+
+- **Caddy** writes the address down whenever somebody leaves, even without an access log. Put what is in `deploy/private-log.caddy` among your Caddy's global options; it does not work inside a site.
+- **nginx** writes the whole address into its access log by default. Use a `log_format` with `$uri` in place of `$request` and without `$http_referer`, or `access_log off;`, for both domains. Its error log holds whole addresses too, so let nobody else read it.
 
 Only Caddy has been tried as the proxy in front.
 
@@ -185,7 +188,7 @@ Only Caddy has been tried as the proxy in front.
 
 Google answers `User location is not supported for the API use` to a server in some places, whoever's key it is. If you have another Linux machine in a country that Google serves, what is for Gemini can leave from there. Everything else stays as it is, and without this section nothing changes.
 
-`egress` hands the connections for Gemini to one more container, `tunnel`, which holds an ssh connection to the other machine. That machine opens the connection to Google. It installs nothing and opens no new port, and it cannot read what passes, because TLS is between the site and Google. If the tunnel is down, Gemini fails with an error and is never reached directly; other providers go on.
+`egress` hands the connections for Gemini to one more container, `tunnel`, which holds an ssh connection to the other machine. That machine opens the connection to Google. It installs nothing and opens no new port. What passes through it is encrypted: TLS is between the player's browser and Google, so neither that machine nor yours can read the key or the question there. If the tunnel is down, Gemini fails with an error and is never reached directly; other providers go on.
 
 **On the other machine**, as root. It needs OpenSSH 8.2 or later, and `/etc/ssh/sshd_config` must include `sshd_config.d/*.conf`, as on Debian and Ubuntu.
 
@@ -266,8 +269,7 @@ After a change: `docker compose up -d`.
 | `DEMO` | | from `.env` | See above |
 | `TRUST_CLIENT_IP` | | `1` | Takes the visitor's address from the header `X-Client-IP`, which `deploy/common.caddy` sets to what Caddy knows. Without it the server would take everyone for one address. Never set it if visitors can reach the server without that Caddy |
 | `DEMO_PACE` | `1` | | How long the demo cook takes; smaller is faster |
-| `NODE_USE_ENV_PROXY`, `HTTPS_PROXY` | | `1`, `http://egress:3128` | Node's own settings: send requests to the providers through `egress`. Needs Node 22.21 or later |
-| `EGRESS` | | `egress:3128` | Where the tunnels of the players' browsers go out. Without it the server connects to the providers directly |
+| `EGRESS` | | `egress:3128` | Where the tunnels of the players' browsers go out. Without it the server connects them to the providers directly. The server makes no requests of its own to a provider |
 | `EGRESS_WAYS` | | | For `egress`: another way to a provider, such as `gemini=tunnel:3129`. Without it every provider is reached directly |
 
 ### The admin key
@@ -304,7 +306,7 @@ A file appears when there is something to put in it. Keep all of them private, a
 
 ### Backup
 
-The site stops for a few seconds, so that the files fit together. Pages that are open say that the connection is lost, and connect again by themselves, at most about half a minute after the site is back. Prompts that are not done yet are lost, so choose a quiet hour.
+The site stops for a few seconds, so that the files fit together. Pages that are open say that the connection is lost, and connect again by themselves, at most about half a minute after the site is back. Prompts that are not done yet are lost, and their players get the text back to send it again. So choose a quiet hour.
 
 ```sh
 mkdir -p -m 700 backups
@@ -364,9 +366,17 @@ git checkout THE-NEW-VERSION
 bash deploy/upgrade.sh
 ```
 
+**Always change `app` and `caddy` together**, as the script does. They belong to one version: the limits for the tunnels and for bringing answers, and what keeps tickets out of the log, are in the image of `caddy`. With a new `app` and an old `caddy` they may be missing.
+
 The script builds the images first and switches after that. If the new version does not build or does not start, it puts the images from before back into service, says so and ends with an error. The folder then still has the new version: `git checkout THE-VERSION-YOU-WROTE-DOWN`.
 
 Pages that were open connect again by themselves and then load themselves again, once. What is being typed stays; what a player had reached in a piece is lost. If the version you come from has no `public/upgrade.js`, its open pages cannot do that yet and have to be reloaded by hand, this one time.
+
+**From a version in which keys passed through the server:**
+
+- A page that is still open may send its key once more before it loads itself again. The server refuses that request and does not use, keep or log the key.
+- `NODE_USE_ENV_PROXY` and `HTTPS_PROXY` are not used any more. If you have set them yourself, take them out.
+- If you have a proxy of your own in front, it now has to pass on WebSockets and keep tickets out of its log; see [above](#behind-a-reverse-proxy-you-already-have).
 
 Do not put a cache in front of the site that ignores `cache-control: no-store`. It would hand out the old page, which would load itself again and again.
 
@@ -378,22 +388,24 @@ docker compose build
 docker compose up -d
 ```
 
+Here, too, `app` and `caddy` go together. If the old version is one in which keys passed through the server, they do so again: tell your players.
+
 If the old version does not start, because the new one has changed the files, restore the backup you made before the upgrade. What people did since then is lost.
 
 This is so for any version from before pieces could be moved: it stops at the start with `TypeError: Cannot read properties of undefined (reading 'page')` if anyone has moved a piece since the upgrade (`grep -c '"t":"move"' events.jsonl` in the data volume counts them). If there are only themes in the log it does start, but shows each as an empty piece over the whole page that catches the clicks: remove the theme before you go back, or restore the backup.
 
 ## Security
 
-**The way out.** `app` has no internet. Its requests go through `egress`, which opens connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, port 443, and to nothing else. The list comes from the menu of models in `server/menu.mjs`. If the crowd's server code ever breaks out of its engine, it finds no internal network and no cloud metadata address. It could still talk to those two providers.
+**The way out.** `app` has no internet. The tunnels of the players' browsers go through `egress`, which opens connections to `api.deepseek.com` and `generativelanguage.googleapis.com`, port 443, and to nothing else. The list comes from the menu of models in `server/menu.mjs`. If the crowd's server code ever breaks out of its engine, it finds no internal network and no cloud metadata address. It could still talk to those two providers.
 
 **Limits for each address.** The server has [some of its own](../README.md#room-for-everyone) for prompts, stickers, new pages and the size of the history. Caddy tells it each visitor's address in `X-Client-IP` and throws away what a visitor sends under that name. These are in `deploy/common.caddy` and come before them. Beyond them, the answer is 429.
 
 | What | At most |
 | --- | --- |
 | Prompts, stickers and translations together | 120 a minute |
-| Key checks and reports together | 30 a minute |
+| Reports | 30 a minute |
 | Logins at `/admin` | 10 a minute |
-| Opening tunnels to the providers, `/wire/` | 240 a minute |
+| Opening tunnels to the providers, `/wire/`, also for key checks | 240 a minute |
 | Fetching questions and bringing answers, `/take` and `/answer` | 300 in 10 seconds |
 | Opening the stream of news, `/events` | 60 a minute |
 | Everything together | 500 in 10 seconds |
@@ -406,11 +418,11 @@ What they do not do:
 - People behind one address, such as a school or a mobile network, share one limit. The server's own tells them so: "A lot is coming from the internet connection you share right now."
 - Someone with many addresses gets the limit many times.
 
-**Tell your players that their keys pass through your server.** Each prompt carries the player's API key to your server, which hands it to the provider. The server does not write it down or log it, and forgets it when the request is done. But you could change that, and your players cannot check. The key panel says that the key goes through the server and advises a key with a spending limit. Say it too where you invite people.
+**Tell your players what happens to their keys.** Your server never receives them. The player's browser speaks TLS with the provider, and your server passes on sealed bytes; [Models and keys](../README.md#models-and-keys) says how. But your server also sends the code of the page. You, or somebody who breaks into your machine, could change that code to take the keys, and players would not notice. So they have to trust you, and should use a key made only for your site, with a spending limit. The key panel says both. Say it too where you invite people.
 
 **What is logged.** `docker compose logs` shows starts, errors, refused connections, and one line for each tunnel: when, which provider, which step, how long, how many bytes and why it ended. Caddy keeps no list of visits. If it logs an error with an address, the visitor's private id in it is replaced.
 
-**Taking things down.** Nothing is checked before it goes live, so look often.
+**Taking things down.** Nothing is checked before it goes live. The providers filter some content, but the player's own browser brings the answers, so a changed browser can get around that filter. Look at the reports often.
 
 1. Visitors report with the flag at the top of the page, below a prompt, or in the sticker pack.
 2. Open `https://YOUR-PAGE/admin` and log in with the admin key.
@@ -451,10 +463,12 @@ Look at the logs first: `docker compose logs --tail 50 app`, and the same for `c
 | No certificate for the stage | The DNS token is wrong or is for another domain. Caddy's log says what the provider answered. After changing the file: `docker compose up -d --force-recreate caddy` |
 | `too many certificates` in Caddy's log | The authority's weekly limit. Wait, and do not delete the volume `caddy-data` |
 | The page opens, the stage stays empty | The stage's domain fails. Open `https://s1.YOUR-STAGE-DOMAIN/stage`: it must answer with an empty page and no certificate warning |
-| Checking a key ends with "The provider did not answer" | See `docker compose logs egress`. `refused` names an address that is not on the list; `no connection` means that the machine itself does not get there |
-| The same, and the line of `egress` says `through` | The tunnel. `docker compose logs tunnel` says why. `closed without a word` means that the other machine does not get to the provider |
+| A prompt or a key check ends with "This site cannot reach this provider right now" | `docker compose logs app` has a line for the tunnel that ends with `unreachable`. See `docker compose logs egress`: `refused` names an address that is not on the list; `no connection` means that the machine itself does not get there |
+| Every key check ends with "The key could not be checked", and `app` logs no tunnels | The WebSocket at `/wire/` does not get through. Does a proxy in front pass on WebSockets? See [above](#behind-a-reverse-proxy-you-already-have) |
+| `egress` logs `no connection` or `closed without a word`, with `through` in the line | The ssh tunnel to your other machine. `docker compose logs tunnel` says why. `closed without a word` means that the other machine does not get to the provider |
 | Many people get 429 at once, or read that a lot comes from the connection they share | They arrive under one address. Is there a proxy in front, such as Cloudflare's orange cloud, or an AAAA record? See step 1 |
 | Every POST request gets 500, and `app` logs `the proxy sent no address in X-Client-IP` | Something other than this project's Caddy hands the requests to `app`, or its image is older than `compose.yaml`: `docker compose build caddy`, then `docker compose up -d` |
 | POST requests get 403 `origin` | The page was opened under another name than `SHELL_DOMAIN` |
+| Open pages say "Connection lost" again and again, about every 30 seconds | Something in front of the site buffers `/events`; see [above](#behind-a-reverse-proxy-you-already-have) |
 | Open pages still say "Connection lost" after a restart | They try again by themselves, at most 30 seconds apart. If many share one address, some have to wait longer, because Caddy lets each address open 60 streams a minute |
 | `/admin` answers 404 | The server has no admin key. See [The admin key](#the-admin-key) |
